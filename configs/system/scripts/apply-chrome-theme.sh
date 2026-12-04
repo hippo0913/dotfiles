@@ -43,8 +43,9 @@ path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as f:
     data = json.load(f)
 
-# 1. Enable GTK theme integration (system_theme: 1=GTK) & Dark color scheme (2=Dark)
-data.setdefault("extensions", {}).setdefault("theme", {})["system_theme"] = 1
+# 1. Use Chrome Classic Dark (system_theme: 0=Classic, NOT 1=GTK) & Dark color scheme (2=Dark)
+# Avoids GTK3 semi-transparent headerbar (e.g. Fluent-round-Dark) turning inactive tab text low-contrast
+data.setdefault("extensions", {}).setdefault("theme", {})["system_theme"] = 0
 data.setdefault("browser", {}).setdefault("theme", {})["color_scheme"] = 2
 data["browser"]["theme"]["color_scheme2"] = 2
 
@@ -60,5 +61,5 @@ fonts["fixed"]["Hans"] = "Sarasa Term SC Nerd"
 with open(path, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 
-print("Updated Chrome Preferences OK: GTK theme + Dark mode + Inter / HarmonyOS Sans SC / Sarasa Term SC Nerd")
+print("Updated Chrome Preferences OK: Classic Dark mode (no GTK tint bug) + Inter / HarmonyOS Sans SC / Sarasa Term SC Nerd")
 PY
