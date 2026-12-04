@@ -9,6 +9,14 @@
 
 ---
 
+## 效果预览
+
+| GNOME 暗色毛玻璃桌面（Fluent-round-Dark + Colloid-Dark + Fastfetch / eza） | 终端效率链（零插件 Catppuccin Mocha Tmux + git-delta + bat + eza） |
+| :---: | :---: |
+| ![GNOME Desktop Showcase](docs/assets/desktop-hero.webp) | ![Tmux and Git Delta Showcase](docs/assets/tmux-delta-showcase.webp) |
+
+---
+
 ## 快速使用
 
 ```bash
