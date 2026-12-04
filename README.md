@@ -10,7 +10,7 @@
 </p>
 
 <p>
-  <img alt="Python >= 3.8" src="https://img.shields.io/badge/Python-%3E%3D3.8%20stdlib%20only-a6e3a1?style=flat-square&logo=python&logoColor=1e1e2e">
+  <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B%20stdlib%20only-a6e3a1?style=flat-square&logo=python&logoColor=1e1e2e">
   <img alt="Ubuntu 22.04 / 24.04" src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-fab387?style=flat-square&logo=ubuntu&logoColor=1e1e2e">
   <img alt="Catppuccin Mocha" src="https://img.shields.io/badge/Theme-Catppuccin%20Mocha-cba6f7?style=flat-square">
   <a href="https://hippo0913.com/"><img alt="Blog" src="https://img.shields.io/badge/Blog-hippo0913.com-89dceb?style=flat-square"></a>
