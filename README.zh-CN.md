@@ -1,8 +1,22 @@
+<div align="center">
+
 # Personal Dotfiles (`~/dotfiles`)
 
-<p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+**零第三方依赖的 Python 3 Linux/Ubuntu 开发工作站美化（Catppuccin Mocha）与多机同步框架**
+
+<p>
+  <a href="https://github.com/hippo0913/dotfiles"><img alt="README in English" src="https://img.shields.io/badge/English-45475a?style=flat-square"></a>
+  <a href="./README.zh-CN.md"><img alt="简体中文 README" src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-89b4fa?style=flat-square"></a>
 </p>
+
+<p>
+  <img alt="Python >= 3.8" src="https://img.shields.io/badge/Python-%3E%3D3.8%20%E4%BB%85%E6%A0%87%E5%87%86%E5%BA%93-a6e3a1?style=flat-square&logo=python&logoColor=1e1e2e">
+  <img alt="Ubuntu 22.04 / 24.04" src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-fab387?style=flat-square&logo=ubuntu&logoColor=1e1e2e">
+  <img alt="Catppuccin Mocha" src="https://img.shields.io/badge/Theme-Catppuccin%20Mocha-cba6f7?style=flat-square">
+  <a href="https://hippo0913.com/"><img alt="Blog" src="https://img.shields.io/badge/Blog-hippo0913.com-89dceb?style=flat-square"></a>
+</p>
+
+</div>
 
 零第三方依赖（仅需 Python >= 3.8 标准库）的 Linux/Ubuntu 开发工作站美化、环境迁移与多机同步框架：
 
