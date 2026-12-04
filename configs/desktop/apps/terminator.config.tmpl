@@ -1,0 +1,48 @@
+[global_config]
+  window_state = maximise
+  title_hide_sizetext = True
+  title_transmit_fg_color = "#e6edf7"
+  title_transmit_bg_color = "#2d4f88"
+  title_inactive_fg_color = "#9aa5ce"
+  title_inactive_bg_color = "#1a1f2e"
+  inactive_color_offset = 1.0
+  enabled_plugins = Logger, LaunchpadBugURLHandler, LaunchpadCodeURLHandler, APTURLHandler
+  always_split_with_profile = True
+  title_use_system_font = False
+  title_font = Inter Semi-Bold 10
+  case_sensitive = False
+[keybindings]
+  split_vert = <Primary><Shift>e
+  paste = <Primary><Shift>v
+  switch_to_tab_1 = <Alt>1
+  switch_to_tab_2 = <Alt>2
+  switch_to_tab_3 = <Alt>3
+  switch_to_tab_4 = <Alt>4
+  switch_to_tab_5 = <Alt>5
+  edit_window_title = None
+  edit_tab_title = None
+[profiles]
+  [[default]]
+    urgent_bell = True
+    background_color = "#131722"
+    background_darkness = 0.6
+    background_type = {{TERMINATOR_BG_TYPE}}
+    cursor_color = "#89b4fa"
+    font = Sarasa Term SC Nerd 14
+    foreground_color = "#e6edf7"
+    scrollback_infinite = True
+    palette = "#1e2230:#f38ba8:#a6e3a1:#f9e2af:#89b4fa:#cba6f7:#94e2d5:#cdd6f4:#585b70:#f38ba8:#a6e3a1:#f9e2af:#89b4fa:#cba6f7:#94e2d5:#f5f7ff"
+    use_system_font = False
+    bold_is_bright = True
+    copy_on_selection = True
+    background_image = {{TERMINATOR_BG_IMAGE}}
+[layouts]
+  [[default]]
+    [[[window0]]]
+      type = Window
+      parent = ""
+    [[[child1]]]
+      type = Terminal
+      parent = window0
+      profile = default
+[plugins]

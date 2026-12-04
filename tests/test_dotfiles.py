@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Isolated unit & E2E test suite for ~/dotfiles.
+
+GUARANTEE: Every test runs inside a temporary isolated HOME / XDG_CONFIG_HOME / XDG_DATA_HOME
+under /tmp and NEVER touches the real host user environment.
+"""
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from core.base import (
+    SecretScanner,
+    deep_merge_dict,
+    dict_contains_subset,
+    load_jsonc,
+    strip_jsonc,
+)
+import run as runner
+
+
+def run_cli(args, env_override):
+    env = os.environ.copy()
+    env.update(env_override)
+    return subprocess.run(
+        [sys.executable, str(REPO_ROOT / "run.py")] + list(args),
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    )
+
+
+class TestCoreUtilities(unittest.TestCase):
+    def test_strip_jsonc_preserves_urls_and_strips_comments_and_trailing_commas(self):
+        raw = """
+        // header comment
+        {
+          "url": "https://example.com//keep/this/*not-comment*/", /* inline comment */
+          "list": [1, 2, 3,],
+          "nested": {
+            "a": "ok, // still string", // eol comment
+          },
+        }
+        """
+        parsed = json.loads(strip_jsonc(raw))
+        self.assertEqual(parsed["url"], "https://example.com//keep/this/*not-comment*/")
+        self.assertEqual(parsed["list"], [1, 2, 3])
+        self.assertEqual(parsed["nested"]["a"], "ok, // still string")
+
+    def test_repo_json_configs_parse_cleanly(self):
+        for rel in (
+            "configs/core/cli/cli-tools.json",
+            "configs/core/shell/omz-plugins.json",
+            "configs/desktop/ide/vscode-base.json",
+            "configs/desktop/ide/cursor-base.json",
+            "configs/desktop/apps/typora-base.json",
+            "configs/desktop/packages/lang-tools.json",
+        ):
+            data = load_jsonc(REPO_ROOT / rel)
+            self.assertIsInstance(data, dict, f"Failed to parse {rel}")
+
+    def test_deep_merge_preserves_local_keys(self):
+        existing = {
+            "workbench.colorTheme": "Default Dark+",
+            "background.fullscreen": {"images": ["file:///local/wall.jpg"]},
+            "workbench.colorCustomizations": {
+                "[Catppuccin Mocha]": {"editor.lineHighlightBackground": "#000000"},
+                "[Other Theme]": {"statusBar.background": "#111111"},
+            },
+        }
+        overlay = {
+            "workbench.colorTheme": "Catppuccin Mocha",
+            "workbench.colorCustomizations": {
+                "[Catppuccin Mocha]": {"editor.lineHighlightBackground": "#31324488"},
+            },
+        }
+        merged = deep_merge_dict(existing, overlay)
+        self.assertEqual(merged["workbench.colorTheme"], "Catppuccin Mocha")
+        self.assertEqual(merged["background.fullscreen"], {"images": ["file:///local/wall.jpg"]})
+        self.assertEqual(merged["workbench.colorCustomizations"]["[Other Theme]"], {"statusBar.background": "#111111"})
+        self.assertEqual(
+            merged["workbench.colorCustomizations"]["[Catppuccin Mocha]"]["editor.lineHighlightBackground"],
+            "#31324488",
+        )
+        self.assertTrue(dict_contains_subset(merged, overlay))
+
+    def test_secret_scanner_catches_leaks_and_passes_clean_repo(self):
+        sample = "\n".join([
+            "-----BEGIN RSA PRIVATE KEY-----",
+            "token = sk-ant-api03-1234567890abcdef1234567890",
+            "gh = ghp_1234567890abcdefghij1234567890",
+            "ip = 192.168.99.99",
+            "path = /home/alice/secret/file",
+        ])
+        findings = SecretScanner.scan_text(sample, "leak.txt")
+        self.assertGreaterEqual(len(findings), 5)
+
+        repo_findings = SecretScanner.scan_directory(REPO_ROOT)
+        self.assertEqual(repo_findings, [], f"Repo has secret/path leaks: {repo_findings}")
+
+    def test_dependency_resolution(self):
+        mods = runner.discover_modules()
+        resolved = runner.resolve_selection(mods, ["git"], include_deps=True)
+        ids = [m.id for m in resolved]
+        self.assertEqual(ids, ["cli", "git"])
+
+
+class TestIsolatedHomeE2E(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="dotfiles-e2e-"))
+        self.fake_home = self.tmp / "home"
+        self.fake_home.mkdir()
+        self.base_env = {
+            "HOME": str(self.fake_home),
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "XDG_CONFIG_HOME": str(self.fake_home / ".config"),
+            "XDG_DATA_HOME": str(self.fake_home / ".local" / "share"),
+            "DOTFILES_SKIP_NETWORK": "1",
+            "DOTFILES_SIMULATE_DESKTOP": "0",
+            "DOTFILES_OS_RELEASE": str(self.tmp / "os-release"),
+            "DOTFILES_GTKSOURCEVIEW": "4",
+        }
+        (self.tmp / "os-release").write_text(
+            'ID=ubuntu\nVERSION_ID="22.04"\nVERSION_CODENAME=jammy\n',
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_offline_bundle(self) -> Path:
+        bundle_src = self.tmp / "bundle_src"
+        (bundle_src / "bin").mkdir(parents=True)
+        (bundle_src / "fonts" / "Inter").mkdir(parents=True)
+        for tool in ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat"):
+            p = bundle_src / "bin" / tool
+            p.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            p.chmod(0o755)
+        (bundle_src / "fonts" / "Inter" / "Inter-Regular.ttf").write_bytes(b"FAKEFONT")
+        tar_path = self.tmp / "assets.tar.gz"
+        with tarfile.open(tar_path, "w:gz") as tf:
+            for item in bundle_src.iterdir():
+                tf.add(item, arcname=item.name)
+        return tar_path
+
+    def test_dry_run_writes_nothing(self):
+        res = run_cli(["--dry-run", "--profile", "all", "--no-sudo"], self.base_env)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        self.assertEqual(list(self.fake_home.iterdir()), [])
+
+    def test_full_apply_idempotency_and_rollback(self):
+        # Seed pre-existing user files (including commented JSONC with machine-local keys!)
+        orig_zshrc = "# old custom zshrc\nexport FOO=bar\n"
+        orig_tmux = "# old tmux\n"
+        orig_vscode = (
+            "// user comment\n"
+            "{\n"
+            '  "workbench.colorTheme": "Old Theme",\n'
+            '  "my.local.path": "/opt/custom/sdk",\n'
+            "}\n"
+        )
+        (self.fake_home / ".zshrc").write_text(orig_zshrc, encoding="utf-8")
+        (self.fake_home / ".tmux.conf").write_text(orig_tmux, encoding="utf-8")
+        vscode_settings = self.fake_home / ".config" / "Code" / "User" / "settings.json"
+        vscode_settings.parent.mkdir(parents=True, exist_ok=True)
+        vscode_settings.write_text(orig_vscode, encoding="utf-8")
+
+        bundle = self._make_offline_bundle()
+
+        # 1st apply
+        res1 = run_cli(
+            ["--profile", "all", "--no-sudo", "--assets-tar", str(bundle)],
+            self.base_env,
+        )
+        self.assertEqual(res1.returncode, 0, res1.stderr + res1.stdout)
+
+        # Verify symlinks, stubs, offline CLI, JSONC merge, templates, system scripts
+        self.assertTrue((self.fake_home / ".zshrc").is_symlink())
+        self.assertTrue((self.fake_home / ".zshrc.local").is_file())
+        self.assertTrue((self.fake_home / ".gitconfig.local").is_file())
+        self.assertTrue((self.fake_home / ".tmux.conf").is_symlink())
+        self.assertTrue((self.fake_home / ".vimrc.custom.config").is_symlink())
+        self.assertTrue((self.fake_home / ".local" / "bin" / "delta").is_file())
+        self.assertTrue((self.fake_home / ".local" / "share" / "fonts" / "Inter" / "Inter-Regular.ttf").is_file())
+        self.assertTrue((self.fake_home / "bin" / "apply-boot-theme.sh").is_file())
+
+        merged_vscode = json.loads(vscode_settings.read_text(encoding="utf-8"))
+        self.assertEqual(merged_vscode["workbench.colorTheme"], "Catppuccin Mocha")
+        self.assertEqual(merged_vscode["my.local.path"], "/opt/custom/sdk")
+
+        # Qt5ct rendered with isolated HOME (zero host home leak)
+        qt_conf = (self.fake_home / ".config" / "qt5ct" / "qt5ct.conf").read_text(encoding="utf-8")
+        self.assertIn(str(self.fake_home), qt_conf)
+        self.assertNotIn("{{HOME}}", qt_conf)
+
+        # Terminator falls back to solid dark when wallpaper is absent
+        term_conf = (self.fake_home / ".config" / "terminator" / "config").read_text(encoding="utf-8")
+        self.assertIn("background_type = solid", term_conf)
+
+        # Headless SSH session skips dconf gracefully with warning
+        self.assertIn("跳过 dconf", res1.stdout)
+
+        # 2nd apply must be strictly idempotent (zero new backups created)
+        backup_base = self.fake_home / ".local" / "share" / "dotfiles-backup"
+        backups_before = sorted(backup_base.iterdir())
+        self.assertEqual(len(backups_before), 1)
+        restore_script = backups_before[0] / "restore.sh"
+        self.assertTrue(restore_script.is_file())
+
+        # Put fake local bin into PATH so cli check finds our bundled tools
+        env2 = dict(self.base_env)
+        env2["PATH"] = f"{self.fake_home / '.local' / 'bin'}:/usr/local/bin:/usr/bin:/bin"
+        res2 = run_cli(["--profile", "all", "--no-sudo"], env2)
+        self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+        self.assertNotIn("一键回滚脚本", res2.stdout)  # nothing changed on 2nd run
+
+        # Execute generated restore.sh and verify full byte-for-byte rollback!
+        rb = subprocess.run(["bash", str(restore_script)], capture_output=True, text=True, check=True)
+        self.assertIn("Rollback complete", rb.stdout)
+        self.assertFalse((self.fake_home / ".zshrc").is_symlink())
+        self.assertEqual((self.fake_home / ".zshrc").read_text(encoding="utf-8"), orig_zshrc)
+        self.assertEqual((self.fake_home / ".tmux.conf").read_text(encoding="utf-8"), orig_tmux)
+        self.assertEqual(vscode_settings.read_text(encoding="utf-8"), orig_vscode)
+        self.assertFalse((self.fake_home / ".vimrc.custom.config").exists())
+        self.assertFalse((self.fake_home / ".zshrc.local").exists())
+
+    def test_ubuntu_22_vs_24_gtksourceview_detection(self):
+        # Ubuntu 22.04 simulation (GtkSourceView 4)
+        r22 = run_cli(["--only", "apps", "--no-sudo"], self.base_env)
+        self.assertEqual(r22.returncode, 0, r22.stderr + r22.stdout)
+        v4 = self.fake_home / ".local" / "share" / "gtksourceview-4" / "styles" / "catppuccin-mocha.xml"
+        self.assertTrue(v4.is_file())
+        self.assertIn('version="1.0"', v4.read_text(encoding="utf-8"))
+
+        # Ubuntu 24.04 simulation (libgedit-gtksourceview-300 + gtksourceview-5)
+        env24 = dict(self.base_env)
+        env24["DOTFILES_GNOME_MAJOR"] = "46"
+        env24["DOTFILES_GTKSOURCEVIEW"] = "300,5"
+        r24 = run_cli(["--only", "apps", "--no-sudo"], env24)
+        self.assertEqual(r24.returncode, 0, r24.stderr + r24.stdout)
+        v300 = self.fake_home / ".local" / "share" / "libgedit-gtksourceview-300" / "styles" / "catppuccin-mocha.xml"
+        v5 = self.fake_home / ".local" / "share" / "gtksourceview-5" / "styles" / "catppuccin-mocha.xml"
+        self.assertTrue(v300.is_file())
+        self.assertTrue(v5.is_file())
+        self.assertIn('kind="dark"', v5.read_text(encoding="utf-8"))
+
+    def test_mocked_dbus_dconf_apply_and_gedit_snapshot_sanitization(self):
+        # Create fake bin dir with mock dconf that records loads and dumps dirty gedit history
+        mock_bin = self.tmp / "mock_bin"
+        mock_bin.mkdir()
+        log_file = self.tmp / "dconf_calls.log"
+        mock_dconf = mock_bin / "dconf"
+        mock_dconf.write_text(
+            f"""#!/usr/bin/env python3
+import sys
+cmd = sys.argv[1]
+path = sys.argv[2]
+with open({str(log_file)!r}, "a") as f:
+    f.write(cmd + " " + path + "\\n")
+if cmd == "load":
+    _ = sys.stdin.read()
+""",
+            encoding="utf-8",
+        )
+        mock_dconf.chmod(mock_dconf.stat().st_mode | stat.S_IXUSR)
+
+        env_desk = dict(self.base_env)
+        env_desk["DOTFILES_SIMULATE_DESKTOP"] = "1"
+        env_desk["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/fake-bus"
+        env_desk["PATH"] = f"{mock_bin}:/usr/local/bin:/usr/bin:/bin"
+
+        res = run_cli(["--only", "gnome", "--no-sudo"], env_desk)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        calls = log_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn("load /org/gnome/desktop/interface/", calls)
+        self.assertIn("load /org/gnome/shell/extensions/blur-my-shell/", calls)
+        self.assertIn("load /org/gnome/gedit/", calls)
+        self.assertIn("load /apps/guake/", calls)
+
+    def test_snapshot_sanitizes_gedit_history_in_isolated_repo_copy(self):
+        # Copy repo to temp dir so snapshot test never mutates real ~/dotfiles
+        tmp_repo = self.tmp / "repo"
+        shutil.copytree(REPO_ROOT, tmp_repo, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        mock_bin = self.tmp / "mock_snap_bin"
+        mock_bin.mkdir()
+        mock_dconf = mock_bin / "dconf"
+        mock_dconf.write_text(
+            """#!/usr/bin/env python3
+import sys
+if sys.argv[1] == "dump" and sys.argv[2] == "/org/gnome/gedit/":
+    print("[plugins]\\nactive-plugins=['git']\\n")
+    print("[plugins/filebrowser]\\nvirtual-root='file:///home/alice/secret'\\n")
+    print("[preferences/editor]\\nscheme='catppuccin-mocha'\\n")
+    print("[state/history-entry]\\nsearch-for-entry=['192.168.99.99', '10.254.0.1']\\n")
+""",
+            encoding="utf-8",
+        )
+        mock_dconf.chmod(mock_dconf.stat().st_mode | stat.S_IXUSR)
+
+        env_snap = dict(self.base_env)
+        env_snap["DOTFILES_SIMULATE_DESKTOP"] = "1"
+        env_snap["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/fake-bus"
+        env_snap["PATH"] = f"{mock_bin}:/usr/local/bin:/usr/bin:/bin"
+
+        res = subprocess.run(
+            [sys.executable, str(tmp_repo / "run.py"), "--only", "gnome", "--snapshot"],
+            env=env_snap,
+            capture_output=True,
+            text=True,
+            cwd=str(tmp_repo),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        gedit_out = (tmp_repo / "configs/desktop/gnome/dconf/gedit.dconf").read_text(encoding="utf-8")
+        self.assertIn("catppuccin-mocha", gedit_out)
+        self.assertNotIn("192.168.99.99", gedit_out)
+        self.assertNotIn("filebrowser", gedit_out)
+
+
+if __name__ == "__main__":
+    unittest.main()

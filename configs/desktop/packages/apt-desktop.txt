@@ -1,0 +1,11 @@
+# Desktop GUI utilities (Ubuntu 22.04 / 24.04 GNOME)
+terminator
+guake
+gnome-tweaks
+gnome-shell-extension-manager
+dconf-cli
+qt5ct
+fcitx5
+fcitx5-chinese-addons
+wl-clipboard
+fonts-noto-color-emoji

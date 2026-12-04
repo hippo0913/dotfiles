@@ -1,0 +1,118 @@
+"""Modern CLI toolchain module: bat config + delta/eza/fd/fzf/zoxide/fastfetch."""
+
+import json
+import os
+import shutil
+import stat
+import tarfile
+import tempfile
+from pathlib import Path
+from typing import List, Tuple
+
+from core.base import Context, ModuleBase
+
+
+class CliModule(ModuleBase):
+    id = "cli"
+    name = "现代 CLI 工具链"
+    category = "core"
+    order = 20
+    description = "bat/delta/eza/fd/fzf/zoxide/fastfetch（支持离线包与镜像）"
+
+    def _manifest(self, ctx: Context) -> List[dict]:
+        data = json.loads((ctx.configs / "core" / "cli" / "cli-tools.json").read_text(encoding="utf-8"))
+        return data.get("tools", [])
+
+    def _has_tool(self, ctx: Context, binary: str) -> bool:
+        if (ctx.env.local_bin / binary).is_file():
+            return True
+        if shutil.which(binary):
+            return True
+        if binary == "bat" and shutil.which("batcat"):
+            return True
+        if binary == "fd" and shutil.which("fdfind"):
+            return True
+        return False
+
+    def check(self, ctx: Context) -> Tuple[bool, str]:
+        bat_src = ctx.configs / "core" / "cli" / "bat.config"
+        bat_ok = ctx.is_linked_to(ctx.env.xdg_config / "bat" / "config", bat_src)
+        missing = [t["name"] for t in self._manifest(ctx) if not self._has_tool(ctx, t["binary"])]
+        if bat_ok and not missing:
+            return True, "bat 配置已软链，全部现代 CLI 工具就绪"
+        parts = []
+        if not bat_ok:
+            parts.append("bat/config 未软链")
+        if missing:
+            parts.append(f"缺少工具: {', '.join(missing)}")
+        return False, "; ".join(parts)
+
+    def _install_from_tarball(self, tar_path: Path, binary: str, dest: Path) -> bool:
+        with tempfile.TemporaryDirectory() as tmp:
+            with tarfile.open(tar_path, "r:*") as tf:
+                tf.extractall(tmp)
+            for p in Path(tmp).rglob(binary):
+                if p.is_file():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(p, dest)
+                    dest.chmod(dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    return True
+        return False
+
+    def apply(self, ctx: Context) -> None:
+        bat_src = ctx.configs / "core" / "cli" / "bat.config"
+        ctx.ensure_symlink(bat_src, ctx.env.xdg_config / "bat" / "config")
+
+        tools = self._manifest(ctx)
+        missing = [t for t in tools if not self._has_tool(ctx, t["binary"])]
+        if not missing:
+            ctx.log.skip("所有现代 CLI 二进制均已存在")
+            return
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp_dir = Path(tmp_str)
+            bundle_dir = ctx.extract_assets_tar(tmp_dir) if ctx.assets_tar else None
+            platform_key = f"{ctx.env.os_name}_{ctx.env.arch}"
+
+            for tool in missing:
+                name = tool["name"]
+                binary = tool["binary"]
+                dest = ctx.env.local_bin / binary
+
+                # Priority 1: Offline bundle
+                if bundle_dir and (bundle_dir / "bin" / binary).is_file():
+                    ctx.ensure_copy(bundle_dir / "bin" / binary, dest, executable=True)
+                    continue
+
+                if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
+                    ctx.log.skip(f"DOTFILES_SKIP_NETWORK=1，跳过下载 {name}")
+                    continue
+
+                # Priority 2: Homebrew on macOS
+                if ctx.env.is_macos and shutil.which("brew") and tool.get("brew"):
+                    try:
+                        ctx.run_cmd(["brew", "install", tool["brew"]])
+                        continue
+                    except Exception as exc:
+                        ctx.warn(f"brew 安装 {name} 失败: {exc}")
+                        continue
+
+                # Priority 3: Direct GitHub Release tarball (no API rate limit)
+                url = tool.get("urls", {}).get(platform_key)
+                if not url:
+                    ctx.warn(f"无适配 {platform_key} 的 {name} 下载地址，请手动安装")
+                    continue
+
+                if ctx.dry_run:
+                    ctx.log.dry(f"download & install {name} ({url}) -> {dest}")
+                    continue
+
+                archive = tmp_dir / f"{name}.tar.gz"
+                try:
+                    ctx.fetch_file(url, archive)
+                    if self._install_from_tarball(archive, binary, dest):
+                        ctx.log.ok(f"installed {name} -> {dest}")
+                    else:
+                        ctx.warn(f"压缩包中未找到二进制 {binary}: {url}")
+                except Exception as exc:
+                    ctx.warn(f"下载安装 {name} 失败（可用 --assets-tar 离线安装）: {exc}")

@@ -1,0 +1,19 @@
+{
+  "plugins": [
+    {
+      "name": "zsh-autosuggestions",
+      "repo": "https://github.com/zsh-users/zsh-autosuggestions.git",
+      "dest": "plugins/zsh-autosuggestions"
+    },
+    {
+      "name": "zsh-syntax-highlighting",
+      "repo": "https://github.com/zsh-users/zsh-syntax-highlighting.git",
+      "dest": "plugins/zsh-syntax-highlighting"
+    },
+    {
+      "name": "powerlevel10k",
+      "repo": "https://github.com/romkatv/powerlevel10k.git",
+      "dest": "themes/powerlevel10k"
+    }
+  ]
+}

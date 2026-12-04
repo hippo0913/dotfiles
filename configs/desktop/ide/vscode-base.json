@@ -1,0 +1,83 @@
+{
+  "C_Cpp.autocomplete": "disabled",
+  "C_Cpp.codeAnalysis.clangTidy.enabled": false,
+  "C_Cpp.codeAnalysis.runAutomatically": false,
+  "C_Cpp.errorSquiggles": "disabled",
+  "C_Cpp.formatting": "disabled",
+  "C_Cpp.intelliSenseEngine": "disabled",
+  "catppuccin.accentColor": "blue",
+  "clangd.arguments": [
+    "--background-index",
+    "--clang-tidy",
+    "--completion-style=detailed",
+    "--header-insertion=iwyu",
+    "--pch-storage=memory",
+    "--log=error",
+    "-j=4"
+  ],
+  "clangd.checkUpdates": false,
+  "clangd.detectExtensionConflicts": true,
+  "clangd.onConfigChanged": "restart",
+  "clangd.path": "/usr/bin/clangd",
+  "clangd.restartAfterCrash": true,
+  "editor.bracketPairColorization.independentColorPoolPerBracketType": true,
+  "editor.cursorBlinking": "solid",
+  "editor.cursorSmoothCaretAnimation": "on",
+  "editor.cursorSurroundingLines": 5,
+  "editor.defaultFormatter": "xaver.clang-format",
+  "editor.fontFamily": "'Sarasa Term SC Nerd', 'JetBrains Mono', Consolas, monospace",
+  "editor.fontLigatures": true,
+  "editor.fontSize": 16,
+  "editor.fontWeight": "400",
+  "editor.formatOnSave": true,
+  "editor.formatOnType": true,
+  "editor.guides.bracketPairs": true,
+  "editor.indentSize": "tabSize",
+  "editor.insertSpaces": true,
+  "editor.largeFileOptimizations": true,
+  "editor.lineHeight": 1.5,
+  "editor.minimap.enabled": false,
+  "editor.minimap.showSlider": "always",
+  "editor.quickSuggestions": {
+    "comments": "on",
+    "strings": "on",
+    "other": "on"
+  },
+  "editor.renderWhitespace": "boundary",
+  "editor.rulers": [
+    120
+  ],
+  "editor.smoothScrolling": true,
+  "editor.stickyScroll.enabled": true,
+  "editor.tabSize": 2,
+  "files.associations": {
+    "*.fbs": "flatbuffers",
+    "*.proto": "proto",
+    "*.arxml": "xml",
+    "*.json": "json",
+    "*.tpp": "cpp",
+    "*.ipp": "cpp",
+    "*.inl": "cpp",
+    "**/.vscode/*.json": "jsonc"
+  },
+  "files.autoSave": "afterDelay",
+  "files.trimTrailingWhitespace": true,
+  "markdown-preview-enhanced.previewTheme": "github-dark.css",
+  "markdown-preview-enhanced.revealjsTheme": "black.css",
+  "terminal.integrated.fontFamily": "'Sarasa Term SC Nerd', monospace",
+  "terminal.integrated.fontSize": 14,
+  "terminal.integrated.gpuAcceleration": "on",
+  "terminal.integrated.minimumContrastRatio": 4.5,
+  "terminal.integrated.scrollback": 99999,
+  "workbench.activityBar.compact": true,
+  "workbench.colorCustomizations": {
+    "[Catppuccin Mocha]": {
+      "editor.lineHighlightBackground": "#31324488",
+      "editor.lineHighlightBorder": "#45475a66"
+    }
+  },
+  "workbench.colorTheme": "Catppuccin Mocha",
+  "workbench.editor.enablePreview": true,
+  "workbench.iconTheme": "material-icon-theme",
+  "workbench.sideBar.location": "right"
+}

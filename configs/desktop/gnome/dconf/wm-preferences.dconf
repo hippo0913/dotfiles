@@ -1,0 +1,6 @@
+[/]
+action-double-click-titlebar='toggle-maximize'
+button-layout='icon:minimize,maximize,close'
+num-workspaces=2
+resize-with-right-button=false
+titlebar-font='Inter Semi-Bold 11'

@@ -1,0 +1,9 @@
+{
+  "npm_global": [
+    "hexo-cli",
+    "n"
+  ],
+  "pipx": [
+    "poetry"
+  ]
+}

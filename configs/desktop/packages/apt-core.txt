@@ -1,0 +1,26 @@
+# Core CLI & C++ / Git development packages (Ubuntu 22.04 / 24.04 compatible)
+git
+git-lfs
+zsh
+tmux
+vim
+curl
+wget
+ca-certificates
+gnupg
+unzip
+xz-utils
+ripgrep
+jq
+tree
+htop
+build-essential
+cmake
+clangd
+clang-format
+pkg-config
+python3
+python3-pip
+python3-venv
+pipx
+xclip

@@ -1,0 +1,15 @@
+add-to-desktop@tommimon.github.com
+appindicatorsupport@rgcjonas.gmail.com
+auto-move-windows@gnome-shell-extensions.gcampax.github.com
+blur-my-shell@aunetx
+burn-my-windows@schneegans.github.com
+compiz-alike-magic-lamp-effect@hermes83.github.com
+compiz-windows-effect@hermes83.github.com
+CoverflowAltTab@palatis.blogspot.com
+just-perfection-desktop@just-perfection
+logomenu@aryan_k
+lunarcal@ailin.nemui
+native-window-placement@gnome-shell-extensions.gcampax.github.com
+ubuntu-dock@ubuntu.com
+unlockDialogBackground@sun.wxg@gmail.com
+user-theme@gnome-shell-extensions.gcampax.github.com

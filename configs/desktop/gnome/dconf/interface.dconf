@@ -1,0 +1,21 @@
+[/]
+clock-show-date=true
+clock-show-seconds=true
+clock-show-weekday=true
+color-scheme='prefer-dark'
+cursor-size=32
+cursor-theme='Bibata-Modern-Ice'
+document-font-name='Inter 12'
+enable-animations=true
+enable-hot-corners=false
+font-antialiasing='rgba'
+font-hinting='slight'
+font-name='Inter 11'
+gtk-key-theme='Default'
+gtk-theme='Fluent-round-Dark'
+icon-theme='Colloid-Dark'
+locate-pointer=true
+monospace-font-name='Sarasa Term SC Nerd 13'
+show-battery-percentage=false
+toolbar-style='both-horiz'
+toolkit-accessibility=true

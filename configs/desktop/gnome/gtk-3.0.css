@@ -1,0 +1,38 @@
+/* Cleared legacy #002a01 solid green override for Terminator (backup in ~/.local/share/desktop-theme-backup-20261203-121350/gtk-3.0/gtk.css) */
+
+/* Make GTK3 Nautilus window surface opaque (matching 24-bit Nemo) so Blur my Shell controls opacity uniformly */
+.nautilus-window.background.csd,
+.nautilus-window.background.csd.unified {
+  background-color: #303030;
+}
+
+.nautilus-window.background.csd headerbar.titlebar,
+.nautilus-window.background.csd.unified headerbar.titlebar {
+  background-color: #202020;
+}
+
+.nautilus-window.background.csd headerbar.titlebar:backdrop,
+.nautilus-window.background.csd.unified headerbar.titlebar:backdrop {
+  background-color: #2c2c2c;
+}
+
+.nautilus-window.background.csd placessidebar.sidebar,
+.nautilus-window.background.csd.unified placessidebar.sidebar {
+  background-color: #303030;
+}
+
+.nautilus-window.background.csd notebook > stack,
+.nautilus-window.background.csd .nautilus-list-view,
+.nautilus-window.background.csd .nautilus-canvas-view,
+.nautilus-window.background.csd .nautilus-list-view treeview.view:not(:hover):not(:active):not(:selected),
+.nautilus-window.background.csd notebook scrolledwindow > .view:not(:selected):not(:hover):not(:checked) {
+  background-color: #2b2b2b;
+}
+
+/* Make gedit opaque (#1e1e2e Catppuccin Mocha) so Fluent-round-Dark's 0.5-alpha textview never bleeds through */
+window.gedit-window,
+window.gedit-window textview,
+window.gedit-window textview text,
+window.gedit-window textview border {
+  background-color: #1e1e2e;
+}

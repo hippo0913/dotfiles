@@ -1,0 +1,74 @@
+{
+  "tools": [
+    {
+      "name": "delta",
+      "version": "0.18.2",
+      "binary": "delta",
+      "urls": {
+        "linux_x86_64": "https://github.com/dandavison/delta/releases/download/0.18.2/delta-0.18.2-x86_64-unknown-linux-musl.tar.gz",
+        "linux_arm64": "https://github.com/dandavison/delta/releases/download/0.18.2/delta-0.18.2-aarch64-unknown-linux-gnu.tar.gz"
+      },
+      "brew": "git-delta"
+    },
+    {
+      "name": "eza",
+      "version": "0.20.24",
+      "binary": "eza",
+      "urls": {
+        "linux_x86_64": "https://github.com/eza-community/eza/releases/download/v0.20.24/eza_x86_64-unknown-linux-musl.tar.gz",
+        "linux_arm64": "https://github.com/eza-community/eza/releases/download/v0.20.24/eza_aarch64-unknown-linux-gnu.tar.gz"
+      },
+      "brew": "eza"
+    },
+    {
+      "name": "fd",
+      "version": "10.2.0",
+      "binary": "fd",
+      "urls": {
+        "linux_x86_64": "https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-x86_64-unknown-linux-musl.tar.gz",
+        "linux_arm64": "https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-aarch64-unknown-linux-gnu.tar.gz"
+      },
+      "brew": "fd"
+    },
+    {
+      "name": "fzf",
+      "version": "0.60.3",
+      "binary": "fzf",
+      "urls": {
+        "linux_x86_64": "https://github.com/junegunn/fzf/releases/download/v0.60.3/fzf-0.60.3-linux_amd64.tar.gz",
+        "linux_arm64": "https://github.com/junegunn/fzf/releases/download/v0.60.3/fzf-0.60.3-linux_arm64.tar.gz"
+      },
+      "brew": "fzf"
+    },
+    {
+      "name": "zoxide",
+      "version": "0.9.7",
+      "binary": "zoxide",
+      "urls": {
+        "linux_x86_64": "https://github.com/ajeetdsouza/zoxide/releases/download/v0.9.7/zoxide-0.9.7-x86_64-unknown-linux-musl.tar.gz",
+        "linux_arm64": "https://github.com/ajeetdsouza/zoxide/releases/download/v0.9.7/zoxide-0.9.7-aarch64-unknown-linux-musl.tar.gz"
+      },
+      "brew": "zoxide"
+    },
+    {
+      "name": "fastfetch",
+      "version": "2.38.0",
+      "binary": "fastfetch",
+      "urls": {
+        "linux_x86_64": "https://github.com/fastfetch-cli/fastfetch/releases/download/2.38.0/fastfetch-linux-amd64.tar.gz",
+        "linux_arm64": "https://github.com/fastfetch-cli/fastfetch/releases/download/2.38.0/fastfetch-linux-aarch64.tar.gz"
+      },
+      "brew": "fastfetch"
+    },
+    {
+      "name": "bat",
+      "version": "0.25.0",
+      "binary": "bat",
+      "urls": {
+        "linux_x86_64": "https://github.com/sharkdp/bat/releases/download/v0.25.0/bat-v0.25.0-x86_64-unknown-linux-musl.tar.gz",
+        "linux_arm64": "https://github.com/sharkdp/bat/releases/download/v0.25.0/bat-v0.25.0-aarch64-unknown-linux-gnu.tar.gz"
+      },
+      "brew": "bat"
+    }
+  ]
+}

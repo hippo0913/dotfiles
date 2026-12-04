@@ -1,0 +1,19 @@
+[plugins]
+active-plugins=['quickhighlight', 'spell', 'time', 'filebrowser', 'drawspaces', 'git', 'modelines']
+
+[preferences/editor]
+background-pattern='none'
+display-overview-map=false
+display-right-margin=true
+editor-font='Sarasa Term SC Nerd 13'
+highlight-current-line=true
+insert-spaces=true
+right-margin-position=uint32 120
+scheme='catppuccin-mocha'
+tabs-size=uint32 2
+use-default-font=false
+wrap-last-split-mode='word'
+wrap-mode='word'
+
+[preferences/ui]
+show-tabs-mode='auto'

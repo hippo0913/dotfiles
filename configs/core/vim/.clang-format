@@ -1,0 +1,106 @@
+---
+### ==========================================================
+###   clang-format 配置文件
+###   基于 Google 风格，结合工程常用的优化定制
+###   作者：Yan Yin（自动生成注释版）
+### ==========================================================
+
+BasedOnStyle: Google             # 以 Google C++ 风格为基础
+Language: Cpp                    # 指定语言为 C++
+Standard: Auto                   # 自动检测 C++ 标准（11/14/17/20）
+ColumnLimit: 120                 # 每行最大宽度 120 字符（Google 默认 80）
+
+### ------------------------------------------------------------
+### 缩进与对齐设置
+### ------------------------------------------------------------
+IndentWidth: 2                   # 每级缩进 2 个空格（Google 默认 2）
+TabWidth: 2                      # Tab 显示宽度为 2 空格
+UseTab: Never                    # 禁止使用制表符，统一用空格
+# AccessModifierOffset: -2         # public/private 缩进减少一级（-2）
+# IndentCaseLabels: true           # case 子句内缩进
+NamespaceIndentation: None       # 命名空间内不额外缩进
+
+### ------------------------------------------------------------
+### 括号与花括号风格
+### ------------------------------------------------------------
+BreakBeforeBraces: Attach        # 花括号紧贴上一行（K&R 风格）
+BraceWrapping:
+  AfterClass: false              # 类定义的 '{' 不换行
+  AfterControlStatement: false   # if/for/while 后 '{' 不换行
+  AfterFunction: false           # 函数定义 '{' 不换行
+  BeforeElse: false              # else 不换行
+  IndentBraces: false            # 花括号不再额外缩进
+  SplitEmptyFunction: true       # 空函数体单独占行 '{}'
+  SplitEmptyRecord: true         # 空 struct/class 单独占行 '{}'
+
+### ------------------------------------------------------------
+### 短语句控制
+### ------------------------------------------------------------
+AllowShortFunctionsOnASingleLine: None   # 短函数不允许单行
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: false    # 禁止短 block (e.g. if {...}) 单行
+AllowShortCaseLabelsOnASingleLine: false
+
+### ------------------------------------------------------------
+### 对齐与换行控制
+### ------------------------------------------------------------
+AlignAfterOpenBracket: true       # 函数参数对齐
+AlignOperands: true               # 表达式操作数对齐
+AlignTrailingComments: true       # 行尾注释对齐
+ContinuationIndentWidth: 2        # 换行后继续缩进 2
+AlwaysBreakAfterReturnType: None  # 返回类型不强制换行
+AlwaysBreakTemplateDeclarations: false  # 模板定义换行清晰
+BreakBeforeTernaryOperators: false # 三目运算符在 ? 前换行
+BreakStringLiterals: false         # 不允许字符串常量自动断行
+
+### ------------------------------------------------------------
+### Include 头文件排序与分组
+### ------------------------------------------------------------
+IncludeBlocks: Regroup            # 将 include 自动分组
+SortIncludes: true                # 不改变组内顺序
+IncludeCategories:
+  - Regex: '^<ext/.*\.h>'         # ext 库头文件
+    Priority: 2
+  - Regex: '^<.*\.h>'             # 系统头文件
+    Priority: 1
+  - Regex: ".*"                   # 项目头文件（默认）
+    Priority: 3
+
+### ------------------------------------------------------------
+### 空格与括号间距
+### ------------------------------------------------------------
+SpaceBeforeParens: ControlStatements   # if/for/while 后加空格
+SpaceBeforeAssignmentOperators: true   # 赋值操作符前空格
+SpacesBeforeTrailingComments: 2        # 行尾注释前留两格
+SpacesInParentheses: false             # 括号内无空格
+SpacesInSquareBrackets: false          # 下标括号内无空格
+SpacesInAngles: false                  # 模板参数尖括号内无空格
+SpaceAfterCStyleCast: false            # C 风格强转后不加空格 (int)a
+SpacesInContainerLiterals: true        # 容器初始化列表内留空格：{ 1, 2, 3 }
+
+### ------------------------------------------------------------
+### 注释与空行
+### ------------------------------------------------------------
+ReflowComments: false                  # 自动重新排版注释文字
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1                 # 最多保留 1 个空行
+FixNamespaceComments: false            # 命名空间结尾加 // namespace xxx
+
+### ------------------------------------------------------------
+### 惩罚参数（控制换行决策）
+### ------------------------------------------------------------
+PenaltyBreakComment: 300               # 注释中换行的惩罚权重
+PenaltyBreakBeforeFirstCallParameter: 1
+PenaltyBreakString: 1000               # 字符串换行惩罚高
+PenaltyExcessCharacter: 1000000        # 超列换行几乎禁止
+PenaltyReturnTypeOnItsOwnLine: 200     # 返回类型独占一行的惩罚
+
+### ------------------------------------------------------------
+### 其他设置
+### ------------------------------------------------------------
+Cpp11BracedListStyle: true             # 遵循 C++11 列表初始化格式
+CompactNamespaces: false               # 不合并多层命名空间声明
+SortUsingDeclarations: true            # using 声明排序
+DisableFormat: false                   # 启用格式化
+...

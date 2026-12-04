@@ -1,0 +1,27 @@
+[filter "lfs"]
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
+	clean = git-lfs clean -- %f
+[submodule]
+	recurse = true
+[diff]
+	tool = vimdiff
+	colorMoved = default
+[core]
+	autocrlf = input
+	pager = delta
+[interactive]
+	diffFilter = delta --color-only
+[include]
+	path = ~/.config/delta/catppuccin.gitconfig
+[delta]
+	features = catppuccin-mocha
+	navigate = true
+	line-numbers = true
+	side-by-side = false
+[merge]
+	conflictStyle = zdiff3
+# Machine-local identity / credentials / company mirrors (never committed to git)
+[include]
+	path = ~/.gitconfig.local

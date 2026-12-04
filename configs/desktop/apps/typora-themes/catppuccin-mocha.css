@@ -1,0 +1,22 @@
+@import url('./catppuccin/catppuccin-base.css');
+@import url('./catppuccin/mocha.css');
+
+/* 对齐系统桌面与代码字体：Inter + HarmonyOS Sans SC + Sarasa Term SC Nerd */
+:root {
+  --font-family-sans: "Inter", "HarmonyOS Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-family-mono: "Sarasa Term SC Nerd", "JetBrains Mono", monospace;
+}
+
+body,
+#write {
+  font-family: var(--font-family-sans) !important;
+  line-height: 1.75;
+}
+
+code,
+pre,
+tt,
+.CodeMirror,
+.md-fences {
+  font-family: var(--font-family-mono) !important;
+}
