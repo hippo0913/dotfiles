@@ -25,7 +25,17 @@ REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.base import Colors, Context, EnvInfo, Logger, ModuleBase, SecretScanner, colorize
+from core.base import (
+    Colors,
+    Context,
+    EnvInfo,
+    Logger,
+    ModuleBase,
+    SecretScanner,
+    colorize,
+    detect_lang,
+    tr,
+)
 
 
 PROFILES: Dict[str, Sequence[str]] = {
@@ -35,10 +45,10 @@ PROFILES: Dict[str, Sequence[str]] = {
 }
 
 CATEGORY_LABELS = {
-    "core": "核心层 (跨 Linux/Unix 通用)",
-    "desktop": "桌面 & IDE 层 (Linux 桌面)",
-    "packages": "软件清单层 (按需安装)",
-    "system": "系统底层 (需 sudo，默认跳过)",
+    "core": ("Core (Cross-Platform Linux/Unix)", "核心层 (跨 Linux/Unix 通用)"),
+    "desktop": ("Desktop & IDE (Linux Desktop)", "桌面 & IDE 层 (Linux 桌面)"),
+    "packages": ("Curated Packages (On-Demand)", "软件清单层 (按需安装)"),
+    "system": ("System Helpers (Requires sudo, Opt-In)", "系统底层 (需 sudo，默认跳过)"),
 }
 
 
@@ -98,13 +108,25 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
     print(colorize("\n╔══════════════════════════════════════════════════════════╗", Colors.CYAN))
     print(colorize("║        Personal Dotfiles & Environment Manager          ║", Colors.CYAN + Colors.BOLD))
     print(colorize("╚══════════════════════════════════════════════════════════╝", Colors.CYAN))
-    print(f"环境探测: {colorize(ctx.env.summary(), Colors.DIM)}\n")
+    print(f"{ctx.t('Environment', '环境探测')}: {colorize(ctx.env.summary(), Colors.DIM)}\n")
 
-    print(colorize("快捷方案:", Colors.BOLD))
-    print("  [c]  CLI 核心套件   (shell / cli / tmux / vim / git — 跨 Linux/Unix)")
-    print("  [d]  完整桌面套件   (核心 + IDE + 桌面应用 + GNOME 美化 + 软件清单)")
-    print("  [k]  只读状态体检   (检查当前机器与仓库差异，不改任何文件)")
-    print("  [s]  反向快照       (导出扩展清单 & 精选 dconf 并做脱敏扫描)")
+    print(colorize(ctx.t("Quick Profiles:", "快捷方案:"), Colors.BOLD))
+    print(ctx.t(
+        "  [c]  CLI Core Suite   (shell / cli / tmux / vim / git — cross-Unix)",
+        "  [c]  CLI 核心套件   (shell / cli / tmux / vim / git — 跨 Linux/Unix)",
+    ))
+    print(ctx.t(
+        "  [d]  Full Desktop     (core + IDE + desktop apps + GNOME + curated packages)",
+        "  [d]  完整桌面套件   (核心 + IDE + 桌面应用 + GNOME 美化 + 软件清单)",
+    ))
+    print(ctx.t(
+        "  [k]  Status Check     (read-only audit against current host, zero writes)",
+        "  [k]  只读状态体检   (检查当前机器与仓库差异，不改任何文件)",
+    ))
+    print(ctx.t(
+        "  [s]  Reverse Snapshot (export extensions & sanitized dconf + secret scan)",
+        "  [s]  反向快照       (导出扩展清单 & 精选 dconf 并做脱敏扫描)",
+    ))
     print()
 
     idx_map: Dict[str, str] = {}
@@ -113,17 +135,25 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
         cat_mods = [m for m in all_modules if m.category == cat]
         if not cat_mods:
             continue
-        print(colorize(f"── {CATEGORY_LABELS.get(cat, cat)} ──", Colors.BLUE + Colors.BOLD))
+        en_lbl, zh_lbl = CATEGORY_LABELS.get(cat, (cat, cat))
+        print(colorize(f"── {ctx.t(en_lbl, zh_lbl)} ──", Colors.BLUE + Colors.BOLD))
         for m in cat_mods:
-            ok, detail = m.check(ctx)
-            badge = colorize("OK", Colors.GREEN) if ok else colorize("待同步", Colors.YELLOW)
-            deps_note = f" (依赖: {','.join(m.deps)})" if m.deps else ""
-            print(f"  [{counter:2d}] {m.id:<10} {m.name:<18} [{badge}] {m.description}{deps_note}")
+            ok, _ = m.check(ctx)
+            badge = colorize("OK", Colors.GREEN) if ok else colorize(ctx.t("PENDING", "待同步"), Colors.YELLOW)
+            deps_note = ctx.t(f" (deps: {','.join(m.deps)})", f" (依赖: {','.join(m.deps)})") if m.deps else ""
+            m_name = m.display_name(ctx.lang)
+            m_desc = m.display_description(ctx.lang)
+            print(f"  [{counter:2d}] {m.id:<10} {m_name:<20} [{badge}] {m_desc}{deps_note}")
             idx_map[str(counter)] = m.id
             counter += 1
         print()
 
-    raw = input("请输入选项（如 c / d / k / s / 1,3,4 / q 退出）: ").strip().lower()
+    raw = input(
+        ctx.t(
+            "Select option (e.g. c / d / k / s / 1,3,4 / q to quit): ",
+            "请输入选项（如 c / d / k / s / 1,3,4 / q 退出）: ",
+        )
+    ).strip().lower()
     if not raw or raw == "q":
         return None
     if raw == "c":
@@ -145,40 +175,46 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
         elif any(m.id == token for m in all_modules):
             chosen.append(token)
         else:
-            ctx.log.err(f"无效选项: {token}")
+            ctx.log.err(ctx.t(f"Invalid option: {token}", f"无效选项: {token}"))
             return None
     return chosen
 
 
 def run_check(selected: Sequence[ModuleBase], ctx: Context) -> int:
-    ctx.log.header(f"只读状态体检 ({ctx.env.summary()})")
+    ctx.log.header(f"{ctx.t('Read-Only Status Check', '只读状态体检')} ({ctx.env.summary()})")
     unsynced = 0
     for mod in selected:
+        m_name = mod.display_name(ctx.lang)
         applicable, reason = mod.is_applicable(ctx)
         if not applicable:
-            ctx.log.skip(f"{mod.id:<10} ({mod.name}) — {reason}")
+            ctx.log.skip(f"{mod.id:<10} ({m_name}) — {reason}")
             continue
         ok, detail = mod.check(ctx)
         if ok:
-            ctx.log.ok(f"{mod.id:<10} ({mod.name}) — {detail}")
+            ctx.log.ok(f"{mod.id:<10} ({m_name}) — {detail}")
         else:
             unsynced += 1
-            ctx.log.warn(f"{mod.id:<10} ({mod.name}) — {detail}")
+            ctx.log.warn(f"{mod.id:<10} ({m_name}) — {detail}")
     print()
     if unsynced == 0:
-        ctx.log.ok("所有选中模块均已对齐。")
+        ctx.log.ok(ctx.t("All selected modules are synced.", "所有选中模块均已对齐。"))
     else:
-        ctx.log.info(f"共 {unsynced} 个模块待同步（只读检查，未修改任何文件）。")
+        ctx.log.info(
+            ctx.t(
+                f"{unsynced} module(s) pending sync (read-only check; no files modified).",
+                f"共 {unsynced} 个模块待同步（只读检查，未修改任何文件）。",
+            )
+        )
     return 0
 
 
 def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
-    mode = "DRY-RUN 预览" if ctx.dry_run else "应用配置"
+    mode = ctx.t("DRY-RUN Preview", "DRY-RUN 预览") if ctx.dry_run else ctx.t("Applying Configuration", "应用配置")
     ctx.log.header(f"{mode} ({ctx.env.summary()})")
 
     failures: List[str] = []
     for mod in selected:
-        ctx.log.header(f"[{mod.id}] {mod.name}")
+        ctx.log.header(f"[{mod.id}] {mod.display_name(ctx.lang)}")
         applicable, reason = mod.is_applicable(ctx)
         if not applicable:
             ctx.log.skip(reason)
@@ -190,32 +226,32 @@ def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
                 if ok:
                     ctx.log.ok(f"verify: {detail}")
                 else:
-                    ctx.warn(f"[{mod.id}] verify 未完全满足: {detail}")
+                    ctx.warn(ctx.t(f"[{mod.id}] verify incomplete: {detail}", f"[{mod.id}] verify 未完全满足: {detail}"))
         except Exception as exc:
-            ctx.log.err(f"[{mod.id}] 执行失败: {exc}")
+            ctx.log.err(ctx.t(f"[{mod.id}] failed: {exc}", f"[{mod.id}] 执行失败: {exc}"))
             failures.append(f"{mod.id}: {exc}")
 
     restore_script = ctx.backup.write_restore_script()
     print()
-    ctx.log.header("执行摘要")
+    ctx.log.header(ctx.t("Summary", "执行摘要"))
     if restore_script:
-        ctx.log.info(f"本次备份目录: {ctx.backup.root}")
-        ctx.log.info(f"一键回滚脚本: {restore_script}")
+        ctx.log.info(f"{ctx.t('Backup directory', '本次备份目录')}: {ctx.backup.root}")
+        ctx.log.info(f"{ctx.t('Rollback script', '一键回滚脚本')}: {restore_script}")
     if ctx.warnings:
-        ctx.log.warn(f"共 {len(ctx.warnings)} 条非阻断警告:")
+        ctx.log.warn(ctx.t(f"{len(ctx.warnings)} non-blocking warning(s):", f"共 {len(ctx.warnings)} 条非阻断警告:"))
         for w in ctx.warnings:
             print(f"    - {w}")
     if failures:
-        ctx.log.err(f"共 {len(failures)} 个模块失败:")
+        ctx.log.err(ctx.t(f"{len(failures)} module(s) failed:", f"共 {len(failures)} 个模块失败:"))
         for f in failures:
             print(f"    - {f}")
         return 1
-    ctx.log.ok("全部完成。")
+    ctx.log.ok(ctx.t("All done.", "全部完成。"))
     return 0
 
 
 def run_snapshot(selected: Sequence[ModuleBase], ctx: Context) -> int:
-    ctx.log.header("反向快照：从当前环境导出配置清单")
+    ctx.log.header(ctx.t("Reverse Snapshot: Export Live Configs", "反向快照：从当前环境导出配置清单"))
     updated: List[str] = []
     for mod in selected:
         try:
@@ -224,16 +260,26 @@ def run_snapshot(selected: Sequence[ModuleBase], ctx: Context) -> int:
                 updated.append(f)
                 ctx.log.ok(f"[{mod.id}] updated {f}")
         except Exception as exc:
-            ctx.warn(f"[{mod.id}] snapshot 跳过: {exc}")
+            ctx.warn(ctx.t(f"[{mod.id}] snapshot skipped: {exc}", f"[{mod.id}] snapshot 跳过: {exc}"))
 
-    ctx.log.header("敏感信息与硬编码路径自检")
+    ctx.log.header(ctx.t("Secret & Hardcoded-Path Audit", "敏感信息与硬编码路径自检"))
     findings = SecretScanner.scan_directory(ctx.repo_root)
     if findings:
-        ctx.log.err(f"发现 {len(findings)} 处疑似敏感信息或硬编码路径，请清理后再提交:")
+        ctx.log.err(
+            ctx.t(
+                f"Found {len(findings)} potential secret(s) or hardcoded path(s); clean up before committing:",
+                f"发现 {len(findings)} 处疑似敏感信息或硬编码路径，请清理后再提交:",
+            )
+        )
         for item in findings:
             print(f"    - {item}")
         return 2
-    ctx.log.ok(f"扫描通过（本次快照更新 {len(updated)} 项，0 敏感信息泄漏）。")
+    ctx.log.ok(
+        ctx.t(
+            f"Scan passed ({len(updated)} item(s) updated, 0 leaks).",
+            f"扫描通过（本次快照更新 {len(updated)} 项，0 敏感信息泄漏）。",
+        )
+    )
     return 0
 
 
@@ -252,6 +298,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-sudo", action="store_true", help="Skip all commands requiring sudo")
     p.add_argument("--assets-tar", type=Path, help="Offline tar.gz bundle for fonts/themes/CLI binaries")
     p.add_argument("--gh-proxy", default=os.environ.get("GH_PROXY", ""), help="Optional GitHub mirror prefix")
+    p.add_argument("--lang", choices=("en", "zh"), default=None, help="Output language: en | zh (auto-detected by default)")
     p.add_argument("--list", action="store_true", help="List all discovered modules")
     p.add_argument("-v", "--verbose", action="store_true", help="Verbose debug logging")
     return p
@@ -260,12 +307,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    lang = detect_lang(args.lang)
 
     # Guard against accidental `sudo ./run.py` which corrupts $HOME ownership & D-Bus
     if hasattr(os, "geteuid") and os.geteuid() == 0 and os.environ.get("DOTFILES_ALLOW_ROOT") != "1":
         print(
-            "[ERR] 禁止使用 sudo 运行 run.py（会导致 $HOME 属主错乱和 D-Bus 失效）。"
-            "请直接以普通用户运行 ./run.py，必要步骤内部会自动调用 sudo。",
+            tr(
+                lang,
+                "[ERR] Do not run run.py with sudo (it corrupts $HOME ownership and breaks D-Bus). "
+                "Run ./run.py as a normal user; privileged steps invoke sudo internally.",
+                "[ERR] 禁止使用 sudo 运行 run.py（会导致 $HOME 属主错乱和 D-Bus 失效）。"
+                "请直接以普通用户运行 ./run.py，必要步骤内部会自动调用 sudo。",
+            ),
             file=sys.stderr,
         )
         return 1
@@ -280,23 +333,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         assets_tar=args.assets_tar,
         gh_proxy=args.gh_proxy,
         repo_root=REPO_ROOT,
+        lang=lang,
     )
 
     if args.scan_secrets:
         findings = SecretScanner.scan_directory(REPO_ROOT)
         if findings:
-            log.err(f"发现 {len(findings)} 处疑似敏感信息或硬编码路径:")
+            log.err(
+                ctx.t(
+                    f"Found {len(findings)} potential secret(s) or hardcoded path(s):",
+                    f"发现 {len(findings)} 处疑似敏感信息或硬编码路径:",
+                )
+            )
             for item in findings:
                 print(f"  - {item}")
             return 2
-        log.ok("仓库脱敏扫描通过（0 风险）。")
+        log.ok(ctx.t("Secret & hardcoded-path scan passed (0 issues).", "仓库脱敏扫描通过（0 风险）。"))
         return 0
 
     all_modules = discover_modules()
 
     if args.list:
         for m in all_modules:
-            print(f"{m.id:<10} [{m.category:<8}] {m.name:<18} deps={','.join(m.deps) or '-'}")
+            print(f"{m.id:<10} [{m.category:<8}] {m.display_name(ctx.lang):<20} deps={','.join(m.deps) or '-'}")
         return 0
 
     if args.only:

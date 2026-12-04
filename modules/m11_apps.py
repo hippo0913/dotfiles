@@ -12,9 +12,11 @@ from core.base import Context, ModuleBase, dict_contains_subset, load_jsonc
 class AppsModule(ModuleBase):
     id = "apps"
     name = "桌面应用配置"
+    name_en = "Desktop Apps"
     category = "desktop"
     order = 110
     description = "Typora + Terminator + gedit/TextEditor（自动探测 GtkSourceView 4 / 300 / 5）"
+    description_en = "Typora + Terminator + gedit/TextEditor (auto GtkSourceView 4 / 300 / 5)"
 
     def _detect_gtksourceview_targets(self, ctx: Context) -> List[Tuple[Path, Path]]:
         """Feature-detect which GtkSourceView style dirs this system needs (Ubuntu 22/24/future)."""
@@ -79,12 +81,12 @@ class AppsModule(ModuleBase):
         else:
             try:
                 if not dict_contains_subset(load_jsonc(typora_conf), load_jsonc(apps_dir / "typora-base.json")):
-                    issues.append("Typora conf 待合并")
+                    issues.append(ctx.t("Typora conf pending merge", "Typora conf 待合并"))
             except Exception:
-                issues.append("Typora conf 解析异常")
+                issues.append(ctx.t("Typora conf parse error", "Typora conf 解析异常"))
 
         if not (ctx.env.typora_dir() / "themes" / "catppuccin-mocha.css").is_file():
-            issues.append("Typora 主题")
+            issues.append(ctx.t("Typora theme", "Typora 主题"))
 
         if ctx.env.is_linux:
             if not (ctx.env.xdg_config / "terminator" / "config").is_file():
@@ -94,8 +96,12 @@ class AppsModule(ModuleBase):
                     issues.append(f"GtkSourceView({dst.parent.parent.name})")
 
         if not issues:
-            return True, "Typora / Terminator / gedit 主题配置已就绪"
-        return False, f"待同步: {', '.join(issues)}"
+            return True, ctx.t(
+                "Typora / Terminator / gedit themes ready",
+                "Typora / Terminator / gedit 主题配置已就绪",
+            )
+        items = ", ".join(issues)
+        return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def apply(self, ctx: Context) -> None:
         apps_dir = ctx.configs / "desktop" / "apps"

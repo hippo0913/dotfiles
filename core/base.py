@@ -31,6 +31,32 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+def detect_lang(explicit: Optional[str] = None) -> str:
+    """Resolve UI language ('en' or 'zh'): CLI --lang > DOTFILES_LANG > LC_ALL/LC_MESSAGES/LANG."""
+    candidates = [
+        explicit,
+        os.environ.get("DOTFILES_LANG"),
+        os.environ.get("LC_ALL"),
+        os.environ.get("LC_MESSAGES"),
+        os.environ.get("LANG"),
+    ]
+    for raw in candidates:
+        if not raw:
+            continue
+        low = raw.strip().lower()
+        if low in ("en", "zh"):
+            return low
+        if low.startswith("zh"):
+            return "zh"
+        if low.startswith(("en", "c", "posix")):
+            return "en"
+    return "en"
+
+
+def tr(lang: str, en: str, zh: str) -> str:
+    return zh if lang == "zh" else en
+
+
 class Colors:
     RESET = "\033[0m"
     BOLD = "\033[1m"
@@ -495,6 +521,7 @@ class Context:
         assets_tar: Optional[Path] = None,
         gh_proxy: str = "",
         repo_root: Path = REPO_ROOT,
+        lang: Optional[str] = None,
     ) -> None:
         self.env = env
         self.log = log
@@ -504,9 +531,14 @@ class Context:
         self.gh_proxy = gh_proxy.rstrip("/") if gh_proxy else ""
         self.repo_root = repo_root
         self.configs = repo_root / "configs"
+        self.lang = detect_lang(lang)
         self.backup = BackupManager(env, dry_run, log)
         self.warnings: List[str] = []
         self._assets_extracted: Optional[Path] = None
+
+    def t(self, en: str, zh: str) -> str:
+        """Return localized string based on ctx.lang ('en' or 'zh')."""
+        return tr(self.lang, en, zh)
 
     def warn(self, msg: str) -> None:
         self.warnings.append(msg)
@@ -706,10 +738,22 @@ class Context:
 class ModuleBase(abc.ABC):
     id: str = ""
     name: str = ""
+    name_en: str = ""
     category: str = "core"  # core | desktop | packages | system
     order: int = 50
     deps: Sequence[str] = ()
     description: str = ""
+    description_en: str = ""
+
+    def display_name(self, lang: str = "en") -> str:
+        if lang == "zh":
+            return self.name or self.name_en or self.id
+        return self.name_en or self.name or self.id
+
+    def display_description(self, lang: str = "en") -> str:
+        if lang == "zh":
+            return self.description or self.description_en
+        return self.description_en or self.description
 
     def is_applicable(self, ctx: Context) -> Tuple[bool, str]:
         """Return (applicable, reason). Override for OS/desktop specific modules."""

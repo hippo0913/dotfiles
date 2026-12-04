@@ -15,9 +15,11 @@ from core.base import Context, ModuleBase
 class CliModule(ModuleBase):
     id = "cli"
     name = "现代 CLI 工具链"
+    name_en = "Modern CLI Tools"
     category = "core"
     order = 20
     description = "bat/delta/eza/fd/fzf/zoxide/fastfetch（支持离线包与镜像）"
+    description_en = "bat/delta/eza/fd/fzf/zoxide/fastfetch (offline bundle & mirror ready)"
 
     def _manifest(self, ctx: Context) -> List[dict]:
         data = json.loads((ctx.configs / "core" / "cli" / "cli-tools.json").read_text(encoding="utf-8"))
@@ -39,12 +41,16 @@ class CliModule(ModuleBase):
         bat_ok = ctx.is_linked_to(ctx.env.xdg_config / "bat" / "config", bat_src)
         missing = [t["name"] for t in self._manifest(ctx) if not self._has_tool(ctx, t["binary"])]
         if bat_ok and not missing:
-            return True, "bat 配置已软链，全部现代 CLI 工具就绪"
+            return True, ctx.t(
+                "bat config symlinked; all modern CLI tools ready",
+                "bat 配置已软链，全部现代 CLI 工具就绪",
+            )
         parts = []
         if not bat_ok:
-            parts.append("bat/config 未软链")
+            parts.append(ctx.t("bat/config not symlinked", "bat/config 未软链"))
         if missing:
-            parts.append(f"缺少工具: {', '.join(missing)}")
+            items = ", ".join(missing)
+            parts.append(ctx.t(f"missing tools: {items}", f"缺少工具: {items}"))
         return False, "; ".join(parts)
 
     def _install_from_tarball(self, tar_path: Path, binary: str, dest: Path) -> bool:
@@ -66,7 +72,7 @@ class CliModule(ModuleBase):
         tools = self._manifest(ctx)
         missing = [t for t in tools if not self._has_tool(ctx, t["binary"])]
         if not missing:
-            ctx.log.skip("所有现代 CLI 二进制均已存在")
+            ctx.log.skip(ctx.t("All modern CLI binaries already installed", "所有现代 CLI 二进制均已存在"))
             return
 
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -85,7 +91,7 @@ class CliModule(ModuleBase):
                     continue
 
                 if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
-                    ctx.log.skip(f"DOTFILES_SKIP_NETWORK=1，跳过下载 {name}")
+                    ctx.log.skip(ctx.t(f"DOTFILES_SKIP_NETWORK=1, skipping download for {name}", f"DOTFILES_SKIP_NETWORK=1，跳过下载 {name}"))
                     continue
 
                 # Priority 2: Homebrew on macOS
@@ -94,13 +100,18 @@ class CliModule(ModuleBase):
                         ctx.run_cmd(["brew", "install", tool["brew"]])
                         continue
                     except Exception as exc:
-                        ctx.warn(f"brew 安装 {name} 失败: {exc}")
+                        ctx.warn(ctx.t(f"brew install {name} failed: {exc}", f"brew 安装 {name} 失败: {exc}"))
                         continue
 
                 # Priority 3: Direct GitHub Release tarball (no API rate limit)
                 url = tool.get("urls", {}).get(platform_key)
                 if not url:
-                    ctx.warn(f"无适配 {platform_key} 的 {name} 下载地址，请手动安装")
+                    ctx.warn(
+                        ctx.t(
+                            f"No release URL for {name} on {platform_key}; install manually",
+                            f"无适配 {platform_key} 的 {name} 下载地址，请手动安装",
+                        )
+                    )
                     continue
 
                 if ctx.dry_run:
@@ -113,6 +124,11 @@ class CliModule(ModuleBase):
                     if self._install_from_tarball(archive, binary, dest):
                         ctx.log.ok(f"installed {name} -> {dest}")
                     else:
-                        ctx.warn(f"压缩包中未找到二进制 {binary}: {url}")
+                        ctx.warn(ctx.t(f"Binary '{binary}' not found in archive: {url}", f"压缩包中未找到二进制 {binary}: {url}"))
                 except Exception as exc:
-                    ctx.warn(f"下载安装 {name} 失败（可用 --assets-tar 离线安装）: {exc}")
+                    ctx.warn(
+                        ctx.t(
+                            f"Failed to download {name} (use --assets-tar for offline install): {exc}",
+                            f"下载安装 {name} 失败（可用 --assets-tar 离线安装）: {exc}",
+                        )
+                    )

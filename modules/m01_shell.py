@@ -16,9 +16,11 @@ ZSHRC_LOCAL_STUB = """# Machine-local Zsh overrides (NOT tracked by ~/dotfiles g
 class ShellModule(ModuleBase):
     id = "shell"
     name = "Zsh & P10k"
+    name_en = "Zsh & P10k"
     category = "core"
     order = 10
     description = "Zsh + Oh-My-Zsh + Powerlevel10k + ~/.zshrc.local 分离"
+    description_en = "Zsh + Oh-My-Zsh + Powerlevel10k + ~/.zshrc.local isolation"
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
         src_dir = ctx.configs / "core" / "shell"
@@ -26,7 +28,10 @@ class ShellModule(ModuleBase):
         p10k_ok = ctx.is_linked_to(ctx.env.home / ".p10k.zsh", src_dir / ".p10k.zsh")
         local_ok = (ctx.env.home / ".zshrc.local").exists()
         if zshrc_ok and p10k_ok and local_ok:
-            return True, ".zshrc / .p10k.zsh 已软链，~/.zshrc.local 就绪"
+            return True, ctx.t(
+                ".zshrc / .p10k.zsh symlinked, ~/.zshrc.local ready",
+                ".zshrc / .p10k.zsh 已软链，~/.zshrc.local 就绪",
+            )
         missing = []
         if not zshrc_ok:
             missing.append(".zshrc")
@@ -34,7 +39,8 @@ class ShellModule(ModuleBase):
             missing.append(".p10k.zsh")
         if not local_ok:
             missing.append(".zshrc.local")
-        return False, f"待同步: {', '.join(missing)}"
+        items = ", ".join(missing)
+        return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def apply(self, ctx: Context) -> None:
         src_dir = ctx.configs / "core" / "shell"
@@ -43,7 +49,12 @@ class ShellModule(ModuleBase):
         ctx.ensure_stub_file(ctx.env.home / ".zshrc.local", ZSHRC_LOCAL_STUB)
 
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
-            ctx.log.skip("DOTFILES_SKIP_NETWORK=1，跳过 Oh-My-Zsh / 插件远端克隆")
+            ctx.log.skip(
+                ctx.t(
+                    "DOTFILES_SKIP_NETWORK=1, skipping remote Oh-My-Zsh / plugin clones",
+                    "DOTFILES_SKIP_NETWORK=1，跳过 Oh-My-Zsh / 插件远端克隆",
+                )
+            )
             return
 
         omz_dir = ctx.env.home / ".oh-my-zsh"
@@ -54,10 +65,15 @@ class ShellModule(ModuleBase):
                         ["git", "clone", "--depth=1", ctx.download_url("https://github.com/ohmyzsh/ohmyzsh.git"), str(omz_dir)]
                     )
                 except Exception as exc:
-                    ctx.warn(f"克隆 Oh-My-Zsh 失败（可联网后重试）: {exc}")
+                    ctx.warn(
+                        ctx.t(
+                            f"Failed to clone Oh-My-Zsh (retry when online): {exc}",
+                            f"克隆 Oh-My-Zsh 失败（可联网后重试）: {exc}",
+                        )
+                    )
                     return
             else:
-                ctx.warn("未找到 git，跳过 Oh-My-Zsh 安装")
+                ctx.warn(ctx.t("git not found; skipping Oh-My-Zsh installation", "未找到 git，跳过 Oh-My-Zsh 安装"))
                 return
 
         manifest = json.loads((src_dir / "omz-plugins.json").read_text(encoding="utf-8"))
@@ -65,12 +81,17 @@ class ShellModule(ModuleBase):
         for item in manifest.get("plugins", []):
             dest = custom_root / item["dest"]
             if dest.is_dir():
-                ctx.log.skip(f"OMZ 插件已存在: {item['name']}")
+                ctx.log.skip(ctx.t(f"OMZ plugin already present: {item['name']}", f"OMZ 插件已存在: {item['name']}"))
                 continue
             if not shutil.which("git"):
-                ctx.warn(f"未找到 git，跳过插件 {item['name']}")
+                ctx.warn(ctx.t(f"git not found; skipping plugin {item['name']}", f"未找到 git，跳过插件 {item['name']}"))
                 continue
             try:
                 ctx.run_cmd(["git", "clone", "--depth=1", ctx.download_url(item["repo"]), str(dest)])
             except Exception as exc:
-                ctx.warn(f"克隆 OMZ 插件 {item['name']} 失败: {exc}")
+                ctx.warn(
+                    ctx.t(
+                        f"Failed to clone OMZ plugin {item['name']}: {exc}",
+                        f"克隆 OMZ 插件 {item['name']} 失败: {exc}",
+                    )
+                )

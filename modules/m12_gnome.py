@@ -22,13 +22,18 @@ DCONF_MAP = (
 class GnomeModule(ModuleBase):
     id = "gnome"
     name = "GNOME 桌面美化"
+    name_en = "GNOME Desktop"
     category = "desktop"
     order = 120
     description = "GTK3/Fontconfig/Fcitx5/Qt5ct/精选 dconf（D-Bus 感知）/离线字体主题"
+    description_en = "GTK3/Fontconfig/Fcitx5/Qt5ct/curated dconf (D-Bus aware)/offline assets"
 
     def is_applicable(self, ctx: Context) -> Tuple[bool, str]:
         if not ctx.env.is_linux:
-            return False, f"非 Linux 环境 ({ctx.env.os_name})，自动跳过 GNOME 模块"
+            return False, ctx.t(
+                f"Non-Linux OS ({ctx.env.os_name}); skipping GNOME module",
+                f"非 Linux 环境 ({ctx.env.os_name})，自动跳过 GNOME 模块",
+            )
         return True, ""
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
@@ -43,8 +48,12 @@ class GnomeModule(ModuleBase):
         if not (ctx.env.xdg_config / "qt5ct" / "qt5ct.conf").is_file():
             issues.append("qt5ct/qt5ct.conf")
         if not issues:
-            return True, "GTK / Fontconfig / Fcitx5 / Qt5ct 已对齐"
-        return False, f"待同步: {', '.join(issues)}"
+            return True, ctx.t(
+                "GTK / Fontconfig / Fcitx5 / Qt5ct aligned",
+                "GTK / Fontconfig / Fcitx5 / Qt5ct 已对齐",
+            )
+        items = ", ".join(issues)
+        return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def _install_offline_assets(self, ctx: Context) -> None:
         if not ctx.assets_tar:
@@ -97,10 +106,15 @@ class GnomeModule(ModuleBase):
 
         # 4. Curated dconf fragments (requires active desktop D-Bus session)
         if not shutil.which("dconf"):
-            ctx.log.skip("未安装 dconf，跳过 GNOME dconf 导入")
+            ctx.log.skip(ctx.t("dconf not installed; skipping GNOME dconf import", "未安装 dconf，跳过 GNOME dconf 导入"))
             return
         if not ctx.env.has_desktop_session:
-            ctx.warn("当前无图形桌面 D-Bus 会话（如纯 SSH），已跳过 dconf 导入；请在桌面终端补跑 --only gnome")
+            ctx.warn(
+                ctx.t(
+                    "No active desktop D-Bus session (e.g. headless SSH); skipped dconf import. Run --only gnome in a desktop terminal later.",
+                    "当前无图形桌面 D-Bus 会话（如纯 SSH），已跳过 dconf 导入；请在桌面终端补跑 --only gnome",
+                )
+            )
             return
 
         dconf_dir = gdir / "dconf"
@@ -116,7 +130,7 @@ class GnomeModule(ModuleBase):
                 if not ctx.dry_run:
                     ctx.log.ok(f"dconf load {dconf_path}")
             except Exception as exc:
-                ctx.warn(f"dconf load {dconf_path} 失败: {exc}")
+                ctx.warn(ctx.t(f"dconf load {dconf_path} failed: {exc}", f"dconf load {dconf_path} 失败: {exc}"))
 
     def snapshot(self, ctx: Context) -> List[str]:
         if not ctx.env.is_linux or not ctx.env.has_desktop_session:

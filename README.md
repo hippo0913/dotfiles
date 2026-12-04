@@ -1,81 +1,103 @@
 # Personal Dotfiles (`~/dotfiles`)
 
-零第三方依赖（仅需 Python >= 3.8 标准库）的个人开发环境迁移与多机同步框架：
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-- **设计风格**：`fishros/install` 插件化架构与交互菜单 + `dotfiles` 配置分离与软链管理
-- **跨平台核心层**（`core/`）：Linux / macOS / BSD 通用（Zsh、Tmux、Vim、Git/Delta、现代 CLI）
-- **桌面层**（`desktop/`）：VS Code / Cursor（JSONC 键级合并，保留本机路径）、Typora、Terminator、Guake、gedit（自动探测 Ubuntu 22.04 `gtksourceview-4` 与 24.04 `libgedit-gtksourceview-300` / `gtksourceview-5`）、GNOME（D-Bus 感知 + 精选无历史泄漏的 `dconf`）
-- **安全兜底**：禁止 `sudo ./run.py`、所有变更前自动时间戳备份并生成一键 `restore.sh`、内置敏感词/内网 IP/硬编码路径扫描与 Git `pre-commit` 钩子
+A zero-dependency (Python >= 3.8 standard library only) Linux/Ubuntu workstation setup, theming, and multi-machine dotfiles synchronization framework:
+
+- **Architecture**: Modular plugin discovery & numbered interactive menu (inspired by `fishros/install`) combined with symlink / deep-merge / snapshot dotfiles management.
+- **Cross-Unix Core (`core/`)**: Zsh + Oh-My-Zsh + Powerlevel10k, zero-plugin Catppuccin Mocha Tmux, Vim 9 / `vimplus` (with 2MB buffer-local large-file guard), Git + `delta` (`zdiff3`), and modern CLI toolchain (`bat`, `delta`, `eza`, `fd`, `fzf`, `zoxide`, `fastfetch`).
+- **Desktop & IDE Layer (`desktop/`)**: VS Code & Cursor (JSONC key-level deep merge preserving machine-local paths), Typora, Terminator, Guake, gedit / GNOME Text Editor (auto-detects Ubuntu 22.04 `gtksourceview-4` vs Ubuntu 24.04 `libgedit-gtksourceview-300` & `gtksourceview-5`), and GNOME desktop (`Fluent-round-Dark`, `Colloid-Dark`, `Blur my Shell`, D-Bus aware curated `dconf`).
+- **Safety & Hygiene**: Refuses `sudo ./run.py`, creates timestamped backups with a generated one-click `restore.sh` before any write, and ships a built-in secret / internal-IP / hardcoded-path scanner + Git `pre-commit` hook.
+- **Bilingual CLI**: Automatically matches your system locale (`LANG` / `LC_ALL` / `DOTFILES_LANG`), or switch explicitly with `--lang en` / `--lang zh`.
 
 ---
 
-## 效果预览
+## Showcase
 
-| GNOME 暗色毛玻璃桌面（Fluent-round-Dark + Colloid-Dark + Fastfetch / eza） | 终端效率链（零插件 Catppuccin Mocha Tmux + git-delta + bat + eza） |
+| GNOME Frosted Dark Desktop (`Fluent-round-Dark` + `Colloid-Dark` + `fastfetch` / `eza`) | Terminal Efficiency Chain (Zero-Plugin Catppuccin Mocha Tmux + `git-delta` + `bat` + `eza`) |
 | :---: | :---: |
 | ![GNOME Desktop Showcase](docs/assets/desktop-hero.webp) | ![Tmux and Git Delta Showcase](docs/assets/tmux-delta-showcase.webp) |
 
 ---
 
-## 快速使用
+## Quick Start
 
 ```bash
+git clone https://github.com/hippo0913/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 
-# 1. 交互式菜单（类似 fishros）
+# 1. Interactive menu (auto-detects system language; pass --lang en|zh to override)
 ./run.py
+./run.py --lang en
 
-# 2. 只读体检（不改任何文件）
+# 2. Read-only status audit (touches zero files)
 ./run.py --check
 
-# 3. 预览模式（零磁盘写入）
+# 3. Dry-run preview (zero disk writes)
 ./run.py --dry-run --profile cli
 
-# 4. 服务器 / 纯 CLI 机器（跨 Linux / macOS）
+# 4. Servers / headless CLI machines (Linux / macOS / BSD)
 ./run.py --profile cli
 
-# 5. 完整桌面开发机（含 IDE + 桌面应用 + GNOME + 精简软件）
+# 5. Full Linux desktop workstation (Core + IDE + Desktop Apps + GNOME + Curated Packages)
 ./run.py --profile desktop
 
-# 6. 单项同步（例如同步 Vim / Tmux / Git 到另一台机）
+# 6. Sync specific modules only (dependencies resolved automatically)
 ./run.py --only vim,tmux,git
 
-# 7. 部署可选系统底层脚本到 ~/bin（默认不执行，不静默修改 GRUB/GDM）
+# 7. Stage optional system helper scripts into ~/bin (opt-in; never mutates GRUB/GDM silently)
 ./run.py --only system
 ```
 
-## 离线资源包（解决 GitHub 慢/断网）
+## Module Overview
 
-在已配置好的机器上打包字体、主题、图标和 CLI 二进制：
+| Category | Module ID | Summary |
+| :--- | :--- | :--- |
+| `core` | `shell` | Zsh + Oh-My-Zsh + Powerlevel10k + `~/.zshrc.local` isolation |
+| `core` | `cli` | `bat` config + `delta` / `eza` / `fd` / `fzf` / `zoxide` / `fastfetch` |
+| `core` | `tmux` | Zero-plugin Catppuccin Mocha capsule statusbar + TrueColor + clipboard |
+| `core` | `vim` | `vimplus` custom configs (Catppuccin Mocha + 2MB buffer-local guard) & `.clang-format` |
+| `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` isolation |
+| `desktop` | `ide` | VS Code & Cursor JSONC deep merge + keybindings + extension manifest |
+| `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor (`GtkSourceView` 4 / 300 / 5) |
+| `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5 + Qt5ct + curated D-Bus `dconf` |
+| `packages` | `packages` | Curated `apt-core` / `apt-desktop` and `pipx` / `npm` global tools |
+| `system` | `system` | Opt-in boot / GDM / Chrome (Classic Dark) / keyboard `fnmode` scripts in `~/bin` |
+
+## Offline Asset Bundle
+
+On a configured machine, bundle local CLI binaries, fonts, themes, and icons into a single archive:
 
 ```bash
 ./pack_assets.py -o /tmp/dotfiles-assets.tar.gz
 ```
 
-传到新机器后直接离线安装：
+Transfer to a new or restricted-network machine and apply offline:
 
 ```bash
 ./run.py --profile desktop --assets-tar /tmp/dotfiles-assets.tar.gz
 ```
 
-也可以通过环境变量设置镜像前缀：`GH_PROXY=https://your-mirror ./run.py --profile cli`。
+You can also pass a GitHub mirror prefix via environment variable: `GH_PROXY=https://your-mirror ./run.py --profile cli`.
 
-## 反向快照 & 脱敏检查
+## Reverse Snapshot & Secret Hygiene
 
-平时新增了 VS Code/Cursor 扩展或调整了 GNOME 外观后：
+After installing new VS Code/Cursor extensions or tweaking GNOME settings:
 
 ```bash
-./run.py --snapshot       # 导出最新清单 & 安全 dconf，并自动做脱敏扫描
-./run.py --scan-secrets   # 单独运行敏感信息与硬编码路径扫描
+./run.py --snapshot       # Export latest manifests & sanitized dconf, then run secret scan
+./run.py --scan-secrets   # Run static secret, private-IP & hardcoded-path scan only
 ```
 
-## 机器本地覆盖（永不入库）
+## Machine-Local Overrides (Never Committed)
 
-- `~/.zshrc.local`：公司环境变量、ROS/CUDA/Go 路径、代理、私有别名
-- `~/.gitconfig.local`：本机 `[user]`、凭据、内网仓库镜像
-- `~/.tmux.conf.local`：单机专属 tmux 微调
+- `~/.zshrc.local`: Work/company environment variables, CUDA/ROS/Go paths, proxies, private aliases, or AI CLI hooks
+- `~/.gitconfig.local`: Machine-specific `[user]`, credentials, or internal mirrors
+- `~/.tmux.conf.local`: Per-host Tmux overrides
 
-## 自动化测试（100% 隔离 `$HOME`，不碰宿主机）
+## Automated Tests (100% Isolated `$HOME`)
 
 ```bash
 python3 -m unittest discover -s tests -v

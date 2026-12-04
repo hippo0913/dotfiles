@@ -7,6 +7,7 @@ under /tmp and NEVER touches the real host user environment.
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -22,6 +23,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from core.base import (
     SecretScanner,
     deep_merge_dict,
+    detect_lang,
     dict_contains_subset,
     load_jsonc,
     strip_jsonc,
@@ -209,7 +211,7 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         self.assertIn("background_type = solid", term_conf)
 
         # Headless SSH session skips dconf gracefully with warning
-        self.assertIn("跳过 dconf", res1.stdout)
+        self.assertTrue("跳过 dconf" in res1.stdout or "skipped dconf" in res1.stdout, res1.stdout)
 
         # 2nd apply must be strictly idempotent (zero new backups created)
         backup_base = self.fake_home / ".local" / "share" / "dotfiles-backup"
@@ -223,7 +225,7 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         env2["PATH"] = f"{self.fake_home / '.local' / 'bin'}:/usr/local/bin:/usr/bin:/bin"
         res2 = run_cli(["--profile", "all", "--no-sudo"], env2)
         self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
-        self.assertNotIn("一键回滚脚本", res2.stdout)  # nothing changed on 2nd run
+        self.assertNotIn("restore.sh", res2.stdout)  # nothing changed on 2nd run
 
         # Execute generated restore.sh and verify full byte-for-byte rollback!
         rb = subprocess.run(["bash", str(restore_script)], capture_output=True, text=True, check=True)
@@ -325,6 +327,48 @@ if sys.argv[1] == "dump" and sys.argv[2] == "/org/gnome/gedit/":
         self.assertIn("catppuccin-mocha", gedit_out)
         self.assertNotIn("192.168.99.99", gedit_out)
         self.assertNotIn("filebrowser", gedit_out)
+
+    def test_detect_lang_and_bilingual_cli_en_and_zh(self):
+        # 1. Explicit & environment detection priority
+        orig_env = {k: os.environ.get(k) for k in ("DOTFILES_LANG", "LC_ALL", "LC_MESSAGES", "LANG")}
+        try:
+            for k in orig_env:
+                os.environ.pop(k, None)
+            os.environ["LANG"] = "zh_CN.UTF-8"
+            self.assertEqual(detect_lang(None), "zh")
+            self.assertEqual(detect_lang("en"), "en")
+            os.environ["DOTFILES_LANG"] = "en"
+            self.assertEqual(detect_lang(None), "en")
+            os.environ.pop("DOTFILES_LANG", None)
+            os.environ["LANG"] = "en_US.UTF-8"
+            self.assertEqual(detect_lang(None), "en")
+        finally:
+            for k, v in orig_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        # 2. --lang en outputs pure English (zero CJK characters)
+        cjk_re = re.compile(r"[\u4e00-\u9fff]")
+        for cli_args in (
+            ["--list", "--lang", "en"],
+            ["--check", "--lang", "en"],
+            ["--dry-run", "--profile", "all", "--no-sudo", "--lang", "en"],
+            ["--scan-secrets", "--lang", "en"],
+        ):
+            r = run_cli(cli_args, self.base_env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIsNone(cjk_re.search(r.stdout), f"Unexpected CJK in --lang en for {cli_args}:\n{r.stdout}")
+
+        # 3. --lang zh outputs Chinese labels cleanly
+        r_zh_list = run_cli(["--list", "--lang", "zh"], self.base_env)
+        self.assertEqual(r_zh_list.returncode, 0)
+        self.assertIn("现代 CLI 工具链", r_zh_list.stdout)
+
+        r_zh_check = run_cli(["--check", "--lang", "zh"], self.base_env)
+        self.assertEqual(r_zh_check.returncode, 0)
+        self.assertIn("只读状态体检", r_zh_check.stdout)
 
 
 if __name__ == "__main__":

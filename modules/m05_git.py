@@ -15,10 +15,12 @@ GITCONFIG_LOCAL_STUB = """# Machine-local Git settings (NOT tracked by ~/dotfile
 class GitModule(ModuleBase):
     id = "git"
     name = "Git & Delta"
+    name_en = "Git & Delta"
     category = "core"
     order = 50
     deps = ("cli",)
     description = "Git diff (delta Catppuccin Mocha + zdiff3) 与 ~/.gitconfig.local 隔离"
+    description_en = "Git diff (delta Catppuccin Mocha + zdiff3) & ~/.gitconfig.local isolation"
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
         src_dir = ctx.configs / "core" / "git"
@@ -29,7 +31,10 @@ class GitModule(ModuleBase):
         )
         local_ok = (ctx.env.home / ".gitconfig.local").exists()
         if gc_ok and delta_ok and local_ok:
-            return True, ".gitconfig / delta 主题 / .gitconfig.local 就绪"
+            return True, ctx.t(
+                ".gitconfig / delta theme / .gitconfig.local ready",
+                ".gitconfig / delta 主题 / .gitconfig.local 就绪",
+            )
         missing = []
         if not gc_ok:
             missing.append(".gitconfig")
@@ -37,7 +42,8 @@ class GitModule(ModuleBase):
             missing.append("delta/catppuccin.gitconfig")
         if not local_ok:
             missing.append(".gitconfig.local")
-        return False, f"待同步: {', '.join(missing)}"
+        items = ", ".join(missing)
+        return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def apply(self, ctx: Context) -> None:
         src_dir = ctx.configs / "core" / "git"
