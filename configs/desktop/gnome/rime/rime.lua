@@ -1,0 +1,18 @@
+-- Compatibility loader for librime-plugin-lua (Ubuntu 22.04 & 24.04)
+-- Maps rime-ice lua modules to global variables for classic lua_xxx@name syntax.
+
+select_character = require("select_character")
+date_translator = require("date_translator")
+lunar = require("lunar")
+uuid = require("uuid")
+unicode = require("unicode")
+number_translator = require("number_translator")
+calc_translator = require("calc_translator")
+force_gc = require("force_gc")
+corrector = require("corrector")
+autocap_filter = require("autocap_filter")
+v_filter = require("v_filter")
+pin_cand_filter = require("pin_cand_filter")
+long_word_filter = require("long_word_filter")
+reduce_english_filter = require("reduce_english_filter")
+search = require("search")

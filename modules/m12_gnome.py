@@ -62,6 +62,8 @@ class GnomeModule(ModuleBase):
             issues.append("rime/default.custom.yaml")
         if not (ctx.env.xdg_data / "fcitx5" / "rime" / "rime_ice.custom.yaml").is_file():
             issues.append("rime/rime_ice.custom.yaml")
+        if not (ctx.env.xdg_data / "fcitx5" / "rime" / "rime.lua").is_file():
+            issues.append("rime/rime.lua")
         if not (ctx.env.xdg_config / "qt5ct" / "qt5ct.conf").is_file():
             issues.append("qt5ct/qt5ct.conf")
         if not issues:
@@ -196,8 +198,9 @@ class GnomeModule(ModuleBase):
         fcitx_changed |= self._ensure_rime_ice_upstream(ctx, rime_dir)
         rime_src = gdir / "rime"
         if rime_src.is_dir():
-            for src_file in sorted(rime_src.glob("*.custom.yaml")):
-                fcitx_changed |= ctx.ensure_copy(src_file, rime_dir / src_file.name)
+            for src_file in sorted(rime_src.iterdir()):
+                if src_file.is_file():
+                    fcitx_changed |= ctx.ensure_copy(src_file, rime_dir / src_file.name)
 
         if fcitx_changed and not ctx.dry_run and ctx.env.has_desktop_session and shutil.which("fcitx5-remote"):
             ctx.run_cmd(["fcitx5-remote", "-r"], check=False, capture=True, env_extra=ctx.dbus_env())

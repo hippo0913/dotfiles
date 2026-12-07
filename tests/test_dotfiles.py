@@ -211,6 +211,18 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.schema.yaml").is_file())
         self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "default.custom.yaml").is_file())
         self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.custom.yaml").is_file())
+        rime_lua_path = self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime.lua"
+        self.assertTrue(rime_lua_path.is_file())
+        rime_lua_text = rime_lua_path.read_text(encoding="utf-8")
+        rime_custom_text = (self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.custom.yaml").read_text(
+            encoding="utf-8"
+        )
+        for line in rime_custom_text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("- lua_") and "@" in stripped:
+                mod = stripped.split("@", 1)[1].split("@", 1)[0].strip()
+                if not mod.startswith("*"):
+                    self.assertIn(f"{mod} = require(", rime_lua_text)
         fcitx_cfg_text = (self.fake_home / ".config" / "fcitx5" / "config").read_text(encoding="utf-8")
         self.assertIn("ShowInputMethodInformation=False", fcitx_cfg_text)
         self.assertIn("0=notifications", fcitx_cfg_text)
