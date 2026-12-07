@@ -78,7 +78,7 @@ cd ~/dotfiles
 | `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` 隔离 |
 | `desktop` | `ide` | VS Code / Cursor JSONC 键级合并 + 快捷键 + 扩展清单同步/快照 |
 | `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor（自动探测 `GtkSourceView` 4 / 300 / 5） |
-| `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5 + Qt5ct + 脱敏精选 D-Bus `dconf` |
+| `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5（`macOS-dark` 主题、静默通知）+ 雾凇拼音（Rime Ice）+ Qt5ct + 脱敏精选 D-Bus `dconf` |
 | `packages` | `packages` | 按需安装精简 `apt-core` / `apt-desktop` 与 `pipx` / `npm` 全局工具 |
 | `system` | `system` | 可选部署引导 / GDM / Chrome（Classic Dark）/ 键盘 `fnmode` 脚本到 `~/bin` |
 

@@ -78,7 +78,7 @@ cd ~/dotfiles
 | `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` isolation |
 | `desktop` | `ide` | VS Code & Cursor JSONC deep merge + keybindings + extension manifest |
 | `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor (`GtkSourceView` 4 / 300 / 5) |
-| `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5 + Qt5ct + curated D-Bus `dconf` |
+| `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5 (`macOS-dark`, quiet notifications) + Rime Ice + Qt5ct + curated D-Bus `dconf` |
 | `packages` | `packages` | Curated `apt-core` / `apt-desktop` and `pipx` / `npm` global tools |
 | `system` | `system` | Opt-in boot / GDM / Chrome (Classic Dark) / keyboard `fnmode` scripts in `~/bin` |
 

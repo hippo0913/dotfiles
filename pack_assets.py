@@ -19,6 +19,16 @@ CLI_BINARIES = ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat", "gh")
 FONT_DIRS = ("Inter", "HarmonyOS-Sans-SC", "Sarasa-Term-SC-Nerd")
 THEMES = ("Fluent-round-Dark",)
 ICONS = ("Colloid-Dark", "Bibata-Modern-Ice")
+RIME_SKIP_PARTS = {".git", "build", "sync", "installation.yaml", "user.yaml"}
+
+
+def _rime_tar_filter(tarinfo: tarfile.TarInfo):
+    parts = Path(tarinfo.name).parts
+    if any(p in RIME_SKIP_PARTS or p.endswith(".userdb") for p in parts):
+        return None
+    if tarinfo.isfile() and (tarinfo.name.endswith(".custom.yaml") or tarinfo.name.endswith(".log")):
+        return None
+    return tarinfo
 
 
 def collect_items(home: Path) -> List[Tuple[Path, str]]:
@@ -48,6 +58,10 @@ def collect_items(home: Path) -> List[Tuple[Path, str]]:
             if p.is_dir():
                 items.append((p, f"icons/{iname}"))
                 break
+
+    rime_dir = home / ".local" / "share" / "fcitx5" / "rime"
+    if (rime_dir / "rime_ice.schema.yaml").is_file():
+        items.append((rime_dir, "rime-ice"))
     return items
 
 
@@ -72,7 +86,7 @@ def main() -> int:
     with tarfile.open(args.output, "w:gz") as tf:
         for src, arcname in items:
             print(f"  + {arcname} ({src})")
-            tf.add(src, arcname=arcname)
+            tf.add(src, arcname=arcname, filter=_rime_tar_filter if arcname == "rime-ice" else None)
     size_mb = args.output.stat().st_size / (1024 * 1024)
     print(f"Packed {len(items)} asset entries -> {args.output} ({size_mb:.1f} MB)")
     return 0

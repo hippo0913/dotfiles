@@ -147,11 +147,15 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         bundle_src = self.tmp / "bundle_src"
         (bundle_src / "bin").mkdir(parents=True)
         (bundle_src / "fonts" / "Inter").mkdir(parents=True)
+        (bundle_src / "rime-ice").mkdir(parents=True)
         for tool in ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat"):
             p = bundle_src / "bin" / tool
             p.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
             p.chmod(0o755)
         (bundle_src / "fonts" / "Inter" / "Inter-Regular.ttf").write_bytes(b"FAKEFONT")
+        (bundle_src / "rime-ice" / "rime_ice.schema.yaml").write_text(
+            "schema:\n  schema_id: rime_ice\n", encoding="utf-8"
+        )
         tar_path = self.tmp / "assets.tar.gz"
         with tarfile.open(tar_path, "w:gz") as tf:
             for item in bundle_src.iterdir():
@@ -197,6 +201,19 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         self.assertTrue((self.fake_home / ".vimrc.custom.config").is_symlink())
         self.assertTrue((self.fake_home / ".local" / "bin" / "delta").is_file())
         self.assertTrue((self.fake_home / ".local" / "share" / "fonts" / "Inter" / "Inter-Regular.ttf").is_file())
+        self.assertTrue((self.fake_home / ".config" / "fcitx5" / "config").is_file())
+        self.assertTrue((self.fake_home / ".config" / "fcitx5" / "profile").is_file())
+        self.assertTrue((self.fake_home / ".config" / "fcitx5" / "conf" / "classicui.conf").is_file())
+        self.assertTrue((self.fake_home / ".config" / "fcitx5" / "conf" / "rime.conf").is_file())
+        self.assertTrue(
+            (self.fake_home / ".local" / "share" / "fcitx5" / "themes" / "macOS-dark" / "theme.conf").is_file()
+        )
+        self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.schema.yaml").is_file())
+        self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "default.custom.yaml").is_file())
+        self.assertTrue((self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.custom.yaml").is_file())
+        fcitx_cfg_text = (self.fake_home / ".config" / "fcitx5" / "config").read_text(encoding="utf-8")
+        self.assertIn("ShowInputMethodInformation=False", fcitx_cfg_text)
+        self.assertIn("0=notifications", fcitx_cfg_text)
         self.assertTrue((self.fake_home / "bin" / "apply-boot-theme.sh").is_file())
 
         merged_vscode = json.loads(vscode_settings.read_text(encoding="utf-8"))
