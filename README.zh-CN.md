@@ -10,10 +10,12 @@
 </p>
 
 <p>
+  <a href="https://github.com/hippo0913/dotfiles/actions/workflows/ci.yml"><img alt="CI Status" src="https://github.com/hippo0913/dotfiles/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B%20%E4%BB%85%E6%A0%87%E5%87%86%E5%BA%93-a6e3a1?style=flat-square&logo=python&logoColor=1e1e2e">
   <img alt="Ubuntu 22.04 / 24.04" src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-fab387?style=flat-square&logo=ubuntu&logoColor=1e1e2e">
   <img alt="Catppuccin Mocha" src="https://img.shields.io/badge/Theme-Catppuccin%20Mocha-cba6f7?style=flat-square">
-  <a href="https://hippo0913.com/"><img alt="Blog" src="https://img.shields.io/badge/Blog-hippo0913.com-89dceb?style=flat-square"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-f9e2af?style=flat-square"></a>
+  <a href="https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/ubuntu-gnome-series-index/"><img alt="Blog Series" src="https://img.shields.io/badge/Blog-8%E7%AF%87%E5%AE%9E%E6%88%98%E7%B3%BB%E5%88%97-89dceb?style=flat-square"></a>
 </p>
 
 </div>
@@ -116,3 +118,22 @@ cd ~/dotfiles
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## 工程深挖系列教程（8 篇全链路实战）
+
+本仓库每一层的实现细节，以及 Ubuntu 22.04（GNOME 42）与 Ubuntu 24.04（GNOME 46）双机踩坑复盘，均已整理为配套 8 篇连载博客（[查看系列总目录](https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/ubuntu-gnome-series-index/)）：
+
+| 篇目 | 主题 | 核心排坑与看点 |
+| :-: | :--- | :--- |
+| #1 | [GNOME 桌面基建与常用扩展](https://hippo0913.com/2026/04/02/linux-tools/gnome-setup/) | 新装 GNOME 初始化、14 个精选扩展、窗口习惯与 X11/Wayland 选型 |
+| #2 | [暗色毛玻璃与文件管理器透底修复](https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/01-dark-frosted-glass-and-file-manager-blur/) | `Fluent-round-Dark`、`Blur my Shell` v47/v78、X11 Depth 24/32 双层半透根因修复 |
+| #3 | [字体混排、`fontconfig` 与 `fcitx5`](https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/02-fonts-fontconfig-fcitx5-and-shortcuts/) | `binding="strong"` 强绑定中英字体、`PreeditEnabledByDefault=False` 修复 Chrome `Ctrl+C` |
+| #4 | [终端套件、Qt5、编辑器与 Chrome 统一](https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/03-terminal-qt5-editors-and-chrome-unification/) | 免 `sudo` `~/.local/bin` CLI 套件、`qt5ct` 21 色槽、Chrome Classic Dark 离线脚本 |
+| #5 | [GRUB、Plymouth、GDM 与锁屏闭环](https://hippo0913.com/2026/12/03/linux-tools/ubuntu-gnome/04-grub-plymouth-gdm-and-lockscreen-loop/) | `update-alternatives` 无损挂载独立 GDM `.gresource`、baseline JPEG 引导图 |
+| #6 | [终端 Vim IDE（`vimplus` + `clangd`）](https://hippo0913.com/2026/04/01/linux-tools/vimplus-setup/) | `coc.nvim` + `clangd` 替代 YCM、Markdown 浏览器与终端双模式预览 |
+| #7 | [Vim 9 暗色毛玻璃与大文件防卡死](https://hippo0913.com/2026/12/04/linux-tools/ubuntu-gnome/05-vim9-vimplus-frosted-glass-and-performance/) | 零侵入三文件 Catppuccin Mocha、~130ms 冷启动、>2MB Buffer 级降级秒开 |
+| #8 | [全栈开发软件效率与风格对齐](https://hippo0913.com/2026/12/04/linux-tools/ubuntu-gnome/06-dev-tools-unification-vscode-tmux-delta-fzf-typora/) | VS Code/Cursor JSONC 合并、零插件 `tmux`、`delta`/`fzf`/`zoxide`、Typora 与 `gedit` 4/300/5 |
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Python version
+        run: python3 --version
+
+      - name: Run unit & integration tests (isolated $HOME)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run secret & hardcoded-path scanner
+        run: python3 ./run.py --scan-secrets --lang en
+
+      - name: Smoke test --check and --dry-run on clean $HOME
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+          HOME="$TMP_HOME" python3 ./run.py --check --lang en
+          HOME="$TMP_HOME" DOTFILES_SKIP_NETWORK=1 python3 ./run.py --dry-run --profile cli --lang en

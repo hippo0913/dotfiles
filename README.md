@@ -10,10 +10,12 @@
 </p>
 
 <p>
+  <a href="https://github.com/hippo0913/dotfiles/actions/workflows/ci.yml"><img alt="CI Status" src="https://github.com/hippo0913/dotfiles/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B%20stdlib%20only-a6e3a1?style=flat-square&logo=python&logoColor=1e1e2e">
   <img alt="Ubuntu 22.04 / 24.04" src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-fab387?style=flat-square&logo=ubuntu&logoColor=1e1e2e">
   <img alt="Catppuccin Mocha" src="https://img.shields.io/badge/Theme-Catppuccin%20Mocha-cba6f7?style=flat-square">
-  <a href="https://hippo0913.com/"><img alt="Blog" src="https://img.shields.io/badge/Blog-hippo0913.com-89dceb?style=flat-square"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-f9e2af?style=flat-square"></a>
+  <a href="https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/ubuntu-gnome-series-index/"><img alt="Blog Series" src="https://img.shields.io/badge/Blog-8--Part%20Guide-89dceb?style=flat-square"></a>
 </p>
 
 </div>
@@ -116,3 +118,22 @@ After installing new VS Code/Cursor extensions or tweaking GNOME settings:
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Documentation & Deep Dives (8-Part English Guide)
+
+Every layer in this repository—including cross-LTS debugging between Ubuntu 22.04 (GNOME 42) and Ubuntu 24.04 (GNOME 46)—is documented in the companion 8-part blog series ([Full Series Index](https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/ubuntu-gnome-series-index/)):
+
+| # | Topic | Key Takeaways |
+| :-: | :--- | :--- |
+| 1 | [GNOME Baseline & Extensions](https://hippo0913.com/en/2026/04/02/linux-tools/gnome-setup/) | Initial GNOME setup, 14 curated extensions, window ergonomics, X11 vs Wayland |
+| 2 | [Dark Frosted Glass & Nautilus Blur Fix](https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/01-dark-frosted-glass-and-file-manager-blur/) | `Fluent-round-Dark`, `Blur my Shell` v47/v78, X11 Depth 24 vs 32 double-translucency root cause |
+| 3 | [Fonts, `fontconfig` & `fcitx5`](https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/02-fonts-fontconfig-fcitx5-and-shortcuts/) | `binding="strong"` CJK/Latin font pinning, `PreeditEnabledByDefault=False` Chrome `Ctrl+C` fix |
+| 4 | [Terminal, Qt5, Editors & Chrome](https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/03-terminal-qt5-editors-and-chrome-unification/) | Rootless `~/.local/bin` CLI tools, `qt5ct` 21-slot palette, Chrome Classic Dark offline script |
+| 5 | [GRUB, Plymouth, GDM & Lockscreen](https://hippo0913.com/en/2026/12/03/linux-tools/ubuntu-gnome/04-grub-plymouth-gdm-and-lockscreen-loop/) | Non-destructive GDM `.gresource` via `update-alternatives`, baseline JPEG GRUB theme |
+| 6 | [Terminal Vim IDE (`vimplus` + `clangd`)](https://hippo0913.com/en/2026/04/01/linux-tools/vimplus-setup/) | `coc.nvim` + `clangd` C/C++ setup and Markdown dual preview |
+| 7 | [Vim 9 Frosted Glass & Performance](https://hippo0913.com/en/2026/12/04/linux-tools/ubuntu-gnome/05-vim9-vimplus-frosted-glass-and-performance/) | Non-invasive Catppuccin Mocha setup, ~130ms cold start, 2MB buffer-local large-file guard |
+| 8 | [Dev Tools Unification](https://hippo0913.com/en/2026/12/04/linux-tools/ubuntu-gnome/06-dev-tools-unification-vscode-tmux-delta-fzf-typora/) | VS Code/Cursor JSONC merge, zero-plugin `tmux`, `delta`/`fzf`/`zoxide`, Typora & `gedit` 4/300/5 |
+
+## License
+
+Released under the [MIT License](./LICENSE).

@@ -33,6 +33,8 @@ import run as runner
 
 def run_cli(args, env_override):
     env = os.environ.copy()
+    for k in ("TERMINATOR_BG_IMAGE", "DOTFILES_LANG", "GH_PROXY"):
+        env.pop(k, None)
     env.update(env_override)
     return subprocess.run(
         [sys.executable, str(REPO_ROOT / "run.py")] + list(args),
