@@ -212,8 +212,14 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         term_conf = (self.fake_home / ".config" / "terminator" / "config").read_text(encoding="utf-8")
         self.assertIn("background_type = solid", term_conf)
 
-        # Headless SSH session skips dconf gracefully with warning
-        self.assertTrue("跳过 dconf" in res1.stdout or "skipped dconf" in res1.stdout, res1.stdout)
+        # Headless or no-dconf session skips dconf gracefully
+        self.assertTrue(
+            any(
+                phrase in res1.stdout
+                for phrase in ("跳过 dconf", "跳过 GNOME dconf", "skipped dconf", "skipping GNOME dconf")
+            ),
+            res1.stdout,
+        )
 
         # 2nd apply must be strictly idempotent (zero new backups created)
         backup_base = self.fake_home / ".local" / "share" / "dotfiles-backup"
