@@ -217,6 +217,7 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         rime_custom_text = (self.fake_home / ".local" / "share" / "fcitx5" / "rime" / "rime_ice.custom.yaml").read_text(
             encoding="utf-8"
         )
+        self.assertIn("switches/@0/reset: 1", rime_custom_text)
         for line in rime_custom_text.splitlines():
             stripped = line.strip()
             if stripped.startswith("- lua_") and "@" in stripped:

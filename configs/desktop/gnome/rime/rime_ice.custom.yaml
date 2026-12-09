@@ -1,4 +1,5 @@
 patch:
+  switches/@0/reset: 1
   engine/processors:
     - lua_processor@select_character
     - ascii_composer
