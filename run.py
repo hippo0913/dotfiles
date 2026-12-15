@@ -42,7 +42,7 @@ from core.base import (
 
 
 PROFILES: Dict[str, Sequence[str]] = {
-    "cli": ("core",),
+    "cli": ("core", "packages"),
     "desktop": ("core", "desktop", "packages"),
     "all": ("core", "desktop", "packages", "system"),
 }
@@ -115,8 +115,8 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
 
     print(colorize(ctx.t("Quick Profiles:", "快捷方案:"), Colors.BOLD))
     print(ctx.t(
-        "  [c]  CLI Core Suite   (shell / cli / tmux / vim / git — cross-Unix)",
-        "  [c]  CLI 核心套件   (shell / cli / tmux / vim / git — 跨 Linux/Unix)",
+        "  [c]  CLI Core Suite   (shell / cli / tmux / vim / git / toolchains / packages)",
+        "  [c]  CLI 核心套件   (shell / cli / tmux / vim / git / 工具链 / 基础软件包)",
     ))
     print(ctx.t(
         "  [d]  Full Desktop     (core + IDE + desktop apps + GNOME + curated packages)",

@@ -1,0 +1,426 @@
+"""Optional multi-language developer toolchains (Rust, Go, Python uv, Frontend Node/pnpm/TS).
+
+Every toolchain is opt-in per host via ~/.config/dotfiles/prefs.json (y/n/s) and installs
+purely into user-space directories (~/.cargo, ~/.local/go, ~/.local/bin, ~/.local/node,
+~/.npm-global) with zero sudo required.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from core.base import Context, ModuleBase
+
+
+class ToolchainsModule(ModuleBase):
+    id = "toolchains"
+    name = "多语言工具链"
+    name_en = "Language Toolchains"
+    category = "core"
+    order = 60
+    description = "按需安装 Rust / Go / Python uv / 前端 (Node+pnpm+TS)，用户态免 sudo"
+    description_en = "Opt-in Rust / Go / Python uv / Frontend (Node+pnpm+TS) in user-space"
+
+    ITEMS: Tuple[Tuple[str, str, str, str], ...] = (
+        (
+            "rust",
+            "toolchains.rust",
+            "Rust (rustup: rustc, cargo, rust-analyzer)",
+            "Rust（rustup：rustc、cargo、rust-analyzer）",
+        ),
+        (
+            "go",
+            "toolchains.go",
+            "Go (official stable binary -> ~/.local/go)",
+            "Go（官方稳定版二进制 -> ~/.local/go）",
+        ),
+        (
+            "uv",
+            "toolchains.uv",
+            "Python uv (fast Python & virtualenv manager -> ~/.local/bin)",
+            "Python uv（高速 Python / 虚拟环境管理工具 -> ~/.local/bin）",
+        ),
+        (
+            "frontend",
+            "toolchains.frontend",
+            "Frontend (Node LTS if missing + pnpm/yarn via corepack + TypeScript)",
+            "前端工具链（缺 Node 时补 LTS + corepack 启用 pnpm/yarn + TypeScript）",
+        ),
+    )
+
+    def __init__(self) -> None:
+        self._decisions: Dict[str, bool] = {}
+
+    # --- Detection helpers ------------------------------------------------
+
+    @staticmethod
+    def _find_bin(name: str, extra_paths: Tuple[Path, ...]) -> Optional[str]:
+        for p in extra_paths:
+            if p.is_file() and os.access(p, os.X_OK):
+                return str(p)
+        return shutil.which(name)
+
+    def _has_rust(self, ctx: Context) -> bool:
+        cargo = self._find_bin("cargo", (ctx.env.home / ".cargo" / "bin" / "cargo",))
+        rustc = self._find_bin("rustc", (ctx.env.home / ".cargo" / "bin" / "rustc",))
+        return bool(cargo and rustc)
+
+    def _has_go(self, ctx: Context) -> bool:
+        go_bin = self._find_bin(
+            "go",
+            (
+                ctx.env.home / ".local" / "go" / "bin" / "go",
+                Path("/usr/local/go/bin/go"),
+            ),
+        )
+        return bool(go_bin)
+
+    def _has_uv(self, ctx: Context) -> bool:
+        uv_bin = self._find_bin("uv", (ctx.env.local_bin / "uv",))
+        return bool(uv_bin)
+
+    def _frontend_missing_parts(self, ctx: Context) -> List[str]:
+        home = ctx.env.home
+        missing: List[str] = []
+        if not self._find_bin("node", (home / ".local" / "node" / "bin" / "node",)):
+            missing.append("node")
+        if not self._find_bin(
+            "pnpm",
+            (
+                ctx.env.local_bin / "pnpm",
+                home / ".npm-global" / "bin" / "pnpm",
+                home / ".local" / "node" / "bin" / "pnpm",
+            ),
+        ):
+            missing.append("pnpm")
+        if not self._find_bin(
+            "tsc",
+            (
+                home / ".npm-global" / "bin" / "tsc",
+                ctx.env.local_bin / "tsc",
+                home / ".local" / "node" / "bin" / "tsc",
+            ),
+        ):
+            missing.append("tsc")
+        return missing
+
+    def _is_installed(self, ctx: Context, key: str) -> bool:
+        if key == "rust":
+            return self._has_rust(ctx)
+        if key == "go":
+            return self._has_go(ctx)
+        if key == "uv":
+            return self._has_uv(ctx)
+        if key == "frontend":
+            return not self._frontend_missing_parts(ctx)
+        return False
+
+    # --- Module lifecycle -------------------------------------------------
+
+    def check(self, ctx: Context) -> Tuple[bool, str]:
+        installed: List[str] = []
+        missing_opted_in: List[str] = []
+        optional_avail: List[str] = []
+
+        for key, pref_key, _, _ in self.ITEMS:
+            if self._is_installed(ctx, key):
+                installed.append(key)
+                continue
+            pref = ctx.get_pref(pref_key)
+            if pref is True:
+                missing_opted_in.append(key)
+            elif pref is None:
+                optional_avail.append(key)
+
+        if missing_opted_in:
+            items = ", ".join(missing_opted_in)
+            return False, ctx.t(
+                f"Opted-in toolchain(s) not installed: {items}",
+                f"已勾选但未安装的工具链: {items}",
+            )
+
+        parts: List[str] = []
+        if installed:
+            parts.append(ctx.t(f"installed: {', '.join(installed)}", f"已就绪: {', '.join(installed)}"))
+        if optional_avail:
+            parts.append(ctx.t(f"optional: {', '.join(optional_avail)}", f"可选: {', '.join(optional_avail)}"))
+        if not parts:
+            return True, ctx.t("All toolchains satisfied or skipped by host preference", "全部工具链已就绪或按本机偏好跳过")
+        return True, "; ".join(parts)
+
+    def prepare(self, ctx: Context) -> None:
+        self._decisions = {}
+        if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
+            return
+        for key, pref_key, label_en, label_zh in self.ITEMS:
+            if self._is_installed(ctx, key):
+                continue
+            if key == "frontend":
+                missing_parts = ", ".join(self._frontend_missing_parts(ctx))
+                prompt = ctx.t(
+                    f"Install {label_en} (missing: {missing_parts})?",
+                    f"是否安装 {label_zh}（缺失: {missing_parts}）？",
+                )
+            else:
+                prompt = ctx.t(f"Install {label_en}?", f"是否安装 {label_zh}？")
+            self._decisions[key] = ctx.prompt_feature_pref(pref_key, prompt, default=False)
+
+    def plan_summary(self, ctx: Context) -> Optional[str]:
+        chosen = [key for key, want in self._decisions.items() if want and not self._is_installed(ctx, key)]
+        if not chosen:
+            return None
+        items = ", ".join(chosen)
+        return ctx.t(
+            f"install toolchain(s) (network): {items}",
+            f"联网安装开发工具链: {items}",
+        )
+
+    # --- Installers -------------------------------------------------------
+
+    @staticmethod
+    def _fetch_json(url: str, timeout: int = 30) -> object:
+        req = urllib.request.Request(url, headers={"User-Agent": "dotfiles-installer/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    @staticmethod
+    def _sha256(path: Path) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def _install_rust(self, ctx: Context) -> None:
+        if ctx.dry_run:
+            ctx.log.dry("install rustup -> ~/.cargo/bin (with rust-analyzer, --no-modify-path)")
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            installer = Path(tmp) / "rustup-init.sh"
+            ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60)
+            ctx.run_cmd(
+                ["sh", str(installer), "-y", "--no-modify-path", "--component", "rust-analyzer"],
+                env_extra={
+                    "CARGO_HOME": str(ctx.env.home / ".cargo"),
+                    "RUSTUP_HOME": str(ctx.env.home / ".rustup"),
+                },
+            )
+        ctx.log.ok(ctx.t("Installed Rust toolchain into ~/.cargo/bin", "已安装 Rust 工具链到 ~/.cargo/bin"))
+
+    def _install_go(self, ctx: Context) -> None:
+        go_os = ctx.env.os_name
+        go_arch = "amd64" if ctx.env.arch == "x86_64" else ("arm64" if ctx.env.arch == "arm64" else ctx.env.arch)
+        dest = ctx.env.home / ".local" / "go"
+        if ctx.dry_run:
+            ctx.log.dry(f"download latest stable Go ({go_os}/{go_arch}) -> {dest}")
+            return
+
+        releases = self._fetch_json("https://go.dev/dl/?mode=json", timeout=30)
+        if not isinstance(releases, list):
+            raise RuntimeError("Unexpected response from go.dev/dl/?mode=json")
+        chosen_file = None
+        for rel in releases:
+            if not isinstance(rel, dict) or not rel.get("stable"):
+                continue
+            for f in rel.get("files", []):
+                if f.get("kind") == "archive" and f.get("os") == go_os and f.get("arch") == go_arch:
+                    chosen_file = f
+                    break
+            if chosen_file:
+                break
+        if not chosen_file:
+            raise RuntimeError(f"No official Go binary found for {go_os}/{go_arch}")
+
+        filename = chosen_file["filename"]
+        expected_sha = chosen_file.get("sha256", "")
+        url = f"https://go.dev/dl/{filename}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / filename
+            ctx.log.info(ctx.t(f"Downloading {filename} ...", f"正在下载 {filename} ..."))
+            ctx.fetch_file(url, archive, timeout=180)
+            if expected_sha:
+                actual_sha = self._sha256(archive)
+                if actual_sha != expected_sha:
+                    raise RuntimeError(f"SHA256 mismatch for {filename}: expected {expected_sha}, got {actual_sha}")
+
+            extract_dir = Path(tmp) / "extract"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive, "r:*") as tf:
+                tf.extractall(extract_dir)
+            extracted_go = extract_dir / "go"
+            if not (extracted_go / "bin" / "go").is_file():
+                raise RuntimeError(f"Unexpected Go tarball layout: {filename}")
+
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists() or dest.is_symlink():
+                shutil.rmtree(dest) if dest.is_dir() and not dest.is_symlink() else dest.unlink()
+            shutil.move(str(extracted_go), str(dest))
+        ctx.log.ok(ctx.t(f"Installed Go ({filename}) -> {dest}", f"已安装 Go ({filename}) -> {dest}"))
+
+    def _install_uv(self, ctx: Context) -> None:
+        if ctx.dry_run:
+            ctx.log.dry(f"install uv -> {ctx.env.local_bin / 'uv'} (UV_NO_MODIFY_PATH=1)")
+            return
+        ctx.env.local_bin.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            installer = Path(tmp) / "uv-install.sh"
+            ctx.fetch_file("https://astral.sh/uv/install.sh", installer, timeout=60)
+            ctx.run_cmd(
+                ["sh", str(installer)],
+                env_extra={
+                    "UV_NO_MODIFY_PATH": "1",
+                    "UV_INSTALL_DIR": str(ctx.env.local_bin),
+                },
+            )
+        ctx.log.ok(ctx.t(f"Installed uv -> {ctx.env.local_bin / 'uv'}", f"已安装 uv -> {ctx.env.local_bin / 'uv'}"))
+
+    def _install_node_lts(self, ctx: Context) -> Path:
+        node_os = ctx.env.os_name
+        node_arch = "x64" if ctx.env.arch == "x86_64" else ("arm64" if ctx.env.arch == "arm64" else ctx.env.arch)
+        dest = ctx.env.home / ".local" / "node"
+
+        index = self._fetch_json("https://nodejs.org/dist/index.json", timeout=30)
+        if not isinstance(index, list):
+            raise RuntimeError("Unexpected response from nodejs.org/dist/index.json")
+        lts_ver = None
+        for entry in index:
+            if isinstance(entry, dict) and entry.get("lts"):
+                lts_ver = entry.get("version")
+                break
+        if not lts_ver:
+            raise RuntimeError("No LTS Node.js release found")
+
+        stem = f"node-{lts_ver}-{node_os}-{node_arch}"
+        filename = f"{stem}.tar.gz"
+        url = f"https://nodejs.org/dist/{lts_ver}/{filename}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / filename
+            ctx.log.info(ctx.t(f"Downloading Node.js LTS {filename} ...", f"正在下载 Node.js LTS {filename} ..."))
+            ctx.fetch_file(url, archive, timeout=180)
+            extract_dir = Path(tmp) / "extract"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive, "r:gz") as tf:
+                tf.extractall(extract_dir)
+            extracted = extract_dir / stem
+            if not (extracted / "bin" / "node").is_file():
+                raise RuntimeError(f"Unexpected Node tarball layout: {filename}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists() or dest.is_symlink():
+                shutil.rmtree(dest) if dest.is_dir() and not dest.is_symlink() else dest.unlink()
+            shutil.move(str(extracted), str(dest))
+        ctx.log.ok(ctx.t(f"Installed Node.js LTS ({lts_ver}) -> {dest}", f"已安装 Node.js LTS ({lts_ver}) -> {dest}"))
+        return dest
+
+    def _install_frontend(self, ctx: Context) -> None:
+        missing = self._frontend_missing_parts(ctx)
+        if not missing:
+            ctx.log.skip(ctx.t("Frontend toolchain already ready", "前端工具链已就绪"))
+            return
+        if ctx.dry_run:
+            ctx.log.dry(f"install frontend toolchain components: {', '.join(missing)}")
+            return
+
+        home = ctx.env.home
+        node_dir = home / ".local" / "node"
+        if "node" in missing:
+            self._install_node_lts(ctx)
+
+        extra_path_dirs = [str(ctx.env.local_bin), str(home / ".npm-global" / "bin")]
+        if (node_dir / "bin").is_dir():
+            extra_path_dirs.insert(0, str(node_dir / "bin"))
+        env_extra = {"PATH": ":".join(extra_path_dirs + [os.environ.get("PATH", "")])}
+
+        npm_bin = self._find_bin("npm", (node_dir / "bin" / "npm",))
+        corepack_bin = self._find_bin("corepack", (node_dir / "bin" / "corepack",))
+        npm_prefix = home / ".npm-global"
+
+        if "pnpm" in missing:
+            ctx.env.local_bin.mkdir(parents=True, exist_ok=True)
+            if corepack_bin:
+                ctx.run_cmd(
+                    [corepack_bin, "enable", "--install-directory", str(ctx.env.local_bin), "pnpm", "yarn"],
+                    env_extra=env_extra,
+                )
+                ctx.log.ok(
+                    ctx.t(
+                        f"Enabled pnpm & yarn via corepack -> {ctx.env.local_bin}",
+                        f"已通过 corepack 启用 pnpm 与 yarn -> {ctx.env.local_bin}",
+                    )
+                )
+            elif npm_bin:
+                npm_prefix.mkdir(parents=True, exist_ok=True)
+                ctx.run_cmd([npm_bin, "install", "-g", "--prefix", str(npm_prefix), "pnpm"], env_extra=env_extra)
+                ctx.log.ok(ctx.t(f"Installed pnpm -> {npm_prefix / 'bin'}", f"已安装 pnpm -> {npm_prefix / 'bin'}"))
+            else:
+                ctx.warn(ctx.t("Neither corepack nor npm found; cannot install pnpm", "未找到 corepack 或 npm，无法安装 pnpm"))
+
+        if "tsc" in missing:
+            if npm_bin:
+                npm_prefix.mkdir(parents=True, exist_ok=True)
+                ctx.run_cmd([npm_bin, "install", "-g", "--prefix", str(npm_prefix), "typescript"], env_extra=env_extra)
+                ctx.log.ok(
+                    ctx.t(
+                        f"Installed TypeScript (tsc) -> {npm_prefix / 'bin'}",
+                        f"已安装 TypeScript (tsc) -> {npm_prefix / 'bin'}",
+                    )
+                )
+            else:
+                ctx.warn(ctx.t("npm not found; cannot install typescript", "未找到 npm，无法安装 typescript"))
+
+    def apply(self, ctx: Context) -> None:
+        if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
+            ctx.log.skip(
+                ctx.t(
+                    "DOTFILES_SKIP_NETWORK=1, skipping online toolchain installs",
+                    "DOTFILES_SKIP_NETWORK=1，跳过开发工具链在线安装",
+                )
+            )
+            return
+
+        if not self._decisions:
+            self.prepare(ctx)
+
+        installers = {
+            "rust": self._install_rust,
+            "go": self._install_go,
+            "uv": self._install_uv,
+            "frontend": self._install_frontend,
+        }
+
+        for key, pref_key, label_en, label_zh in self.ITEMS:
+            if self._is_installed(ctx, key):
+                ctx.log.skip(ctx.t(f"Toolchain already ready: {key}", f"工具链已就绪: {key}"))
+                continue
+            if not self._decisions.get(key, False):
+                if ctx.get_pref(pref_key) is False:
+                    ctx.log.skip(
+                        ctx.t(
+                            f"{key} skipped by host preference (use --reconfigure to enable)",
+                            f"已按本机偏好跳过 {key}（可用 --reconfigure 重新开启）",
+                        )
+                    )
+                else:
+                    ctx.log.skip(
+                        ctx.t(
+                            f"Skipped optional toolchain: {label_en}",
+                            f"已跳过可选工具链: {label_zh}",
+                        )
+                    )
+                continue
+            try:
+                installers[key](ctx)
+            except Exception as exc:
+                ctx.warn(
+                    ctx.t(
+                        f"Failed to install {key}: {exc}",
+                        f"安装 {key} 失败: {exc}",
+                    )
+                )

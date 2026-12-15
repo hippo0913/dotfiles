@@ -28,6 +28,10 @@ export ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
 # Standard user PATHs (cross-platform)
 export PATH="$HOME/.local/bin:$HOME/bin:$HOME/.npm-global/bin:$PATH"
+[[ -d "$HOME/.cargo/bin" ]] && export PATH="$HOME/.cargo/bin:$PATH"
+[[ -d "$HOME/.local/go/bin" ]] && export PATH="$HOME/.local/go/bin:$HOME/go/bin:$PATH"
+[[ -d "/usr/local/go/bin" ]] && export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
+[[ -d "$HOME/.local/node/bin" ]] && export PATH="$HOME/.local/node/bin:$PATH"
 [[ -d "/opt/homebrew/bin" ]] && export PATH="/opt/homebrew/bin:$PATH"
 
 # Copy current directory name to clipboard (cross-platform: macOS / Wayland / X11)

@@ -689,6 +689,107 @@ for name in {expected_plugins!r}:
         self.assertTrue((self.fake_home / ".vim" / "colors").is_symlink())
         self.assertEqual(os.readlink(self.fake_home / ".vim" / "colors"), str(vimplus / "colors"))
 
+    def test_toolchains_prefs_detection_and_opt_in_flow(self):
+        # Use a clean empty PATH directory so host binaries do not leak into detection
+        empty_bin = self.tmp / "empty_bin"
+        empty_bin.mkdir()
+        env = dict(self.base_env)
+        env.pop("DOTFILES_SKIP_NETWORK", None)
+        env["PATH"] = str(empty_bin)
+
+        # 1. Undecided host: --check reports OK with optional list
+        r_chk = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
+        self.assertEqual(r_chk.returncode, 0, r_chk.stderr + r_chk.stdout)
+        self.assertIn("optional: rust, go, uv, frontend", r_chk.stdout)
+
+        # 2. Pre-install fake rust & go in user-space -> detected automatically (no prompt for them)
+        for rel in (".cargo/bin/cargo", ".cargo/bin/rustc", ".local/go/bin/go"):
+            p = self.fake_home / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+
+        r_chk2 = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
+        self.assertEqual(r_chk2.returncode, 0, r_chk2.stderr + r_chk2.stdout)
+        self.assertIn("installed: rust, go", r_chk2.stdout)
+        self.assertIn("optional: uv, frontend", r_chk2.stdout)
+
+        # 3. Interactive prompt asks ONLY for remaining missing toolchains (uv, frontend):
+        #    answer 's' for uv (persist False) and 'n' for frontend (skip once)
+        prompt_env = dict(env)
+        prompt_env["DOTFILES_FORCE_PROMPT"] = "1"
+        r_prompt = run_cli(["--only", "toolchains", "--lang", "en"], prompt_env, input_text="s\nn\n")
+        self.assertEqual(r_prompt.returncode, 0, r_prompt.stderr + r_prompt.stdout)
+        prefs_file = Path(env["XDG_CONFIG_HOME"]) / "dotfiles" / "prefs.json"
+        prefs = json.loads(prefs_file.read_text(encoding="utf-8"))
+        self.assertEqual(prefs.get("toolchains.uv"), False)
+        self.assertNotIn("toolchains.frontend", prefs)
+        self.assertNotIn("toolchains.rust", prefs)
+        self.assertNotIn("toolchains.go", prefs)
+
+        # 4. If user opted into uv (pref=True) while missing, --check flags WARN
+        prefs["toolchains.uv"] = True
+        prefs_file.write_text(json.dumps(prefs), encoding="utf-8")
+        r_chk3 = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
+        self.assertEqual(r_chk3.returncode, 0, r_chk3.stderr + r_chk3.stdout)
+        self.assertIn("Opted-in toolchain(s) not installed: uv", r_chk3.stdout)
+
+    def test_packages_separate_apt_and_lang_tools_host_prefs(self):
+        mock_bin = self.tmp / "pkg_mock_bin"
+        mock_bin.mkdir()
+        sudo_log = self.tmp / "pkg_sudo.log"
+        npm_log = self.tmp / "pkg_npm.log"
+
+        # dpkg-query reports clangd missing, everything else installed
+        (mock_bin / "dpkg-query").write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "pkg = sys.argv[-1]\n"
+            "if pkg == 'clangd':\n"
+            "    sys.exit(1)\n"
+            "print('install ok installed')\n",
+            encoding="utf-8",
+        )
+        (mock_bin / "dpkg-query").chmod(0o755)
+        (mock_bin / "apt-get").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (mock_bin / "apt-get").chmod(0o755)
+        (mock_bin / "sudo").write_text(
+            f"#!{sys.executable}\nimport sys\n"
+            f"open({str(sudo_log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
+            encoding="utf-8",
+        )
+        (mock_bin / "sudo").chmod(0o755)
+        (mock_bin / "npm").write_text(
+            f"#!{sys.executable}\nimport sys\n"
+            f"open({str(npm_log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
+            encoding="utf-8",
+        )
+        (mock_bin / "npm").chmod(0o755)
+
+        env = dict(self.base_env)
+        env.pop("DOTFILES_SKIP_NETWORK", None)
+        env["DOTFILES_FORCE_PROMPT"] = "1"
+        env["PATH"] = str(mock_bin)
+
+        # Answer: y (install missing apt clangd), s (always skip hexo-cli/n), y (confirm plan)
+        res = run_cli(["--only", "packages", "--lang", "en"], env, input_text="y\ns\ny\n")
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        sudo_calls = sudo_log.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any("apt-get install -y clangd" in c for c in sudo_calls), sudo_calls)
+        self.assertFalse(npm_log.exists(), "Skipped lang_tools must not invoke npm")
+
+        prefs_file = Path(env["XDG_CONFIG_HOME"]) / "dotfiles" / "prefs.json"
+        prefs = json.loads(prefs_file.read_text(encoding="utf-8"))
+        self.assertEqual(prefs.get("packages.apt_manifest"), True)
+        self.assertEqual(prefs.get("packages.lang_tools"), False)
+
+        # If APT manifest is permanently skipped, --check reports OK cleanly
+        prefs["packages.apt_manifest"] = False
+        prefs_file.write_text(json.dumps(prefs), encoding="utf-8")
+        r_chk = run_cli(["--only", "packages", "--check", "--lang", "en"], env)
+        self.assertEqual(r_chk.returncode, 0, r_chk.stderr + r_chk.stdout)
+        self.assertIn("skipped by host preference", r_chk.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

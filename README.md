@@ -82,10 +82,11 @@ cd ~/dotfiles
 | `core` | `tmux` | Zero-plugin Catppuccin Mocha capsule statusbar + TrueColor + clipboard |
 | `core` | `vim` | Full Vim config (`.vimrc` + `coc.nvim` + `vim-plug` + Catppuccin Mocha + 2MB guard + opt-in `:PlugInstall`) & `.clang-format` |
 | `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` isolation |
+| `core` | `toolchains` | Opt-in user-space Rust (`rustup`), Go (`~/.local/go`), Python `uv`, and Frontend (`node` + `pnpm`/`yarn` + `typescript`) |
 | `desktop` | `ide` | VS Code & Cursor JSONC deep merge + keybindings + extension manifest |
 | `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor (`GtkSourceView` 4 / 300 / 5) |
 | `desktop` | `gnome` | GTK3 CSS + Fontconfig + Fcitx5 (`macOS-dark`, quiet notifications) + Rime Ice + Qt5ct + curated D-Bus `dconf` |
-| `packages` | `packages` | Curated `apt-core` / `apt-desktop` and `pipx` / `npm` global tools |
+| `packages` | `packages` | Opt-in curated `apt-core` / `apt-desktop` and `pipx` / `npm` global tools (saved per host) |
 | `system` | `system` | Opt-in boot / GDM / Chrome (Classic Dark) / keyboard `fnmode` scripts in `~/bin` |
 
 ## Offline Asset Bundle
