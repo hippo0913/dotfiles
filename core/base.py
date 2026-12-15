@@ -23,6 +23,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -84,29 +85,29 @@ class Logger:
         self.verbose = verbose
 
     def header(self, msg: str) -> None:
-        print(f"\n{colorize('==>', Colors.BLUE + Colors.BOLD)} {colorize(msg, Colors.BOLD)}")
+        print(f"\n{colorize('==>', Colors.BLUE + Colors.BOLD)} {colorize(msg, Colors.BOLD)}", flush=True)
 
     def info(self, msg: str) -> None:
-        print(f"  {colorize('[INFO]', Colors.CYAN)} {msg}")
+        print(f"  {colorize('[INFO]', Colors.CYAN)} {msg}", flush=True)
 
     def ok(self, msg: str) -> None:
-        print(f"  {colorize('[OK]', Colors.GREEN)}   {msg}")
+        print(f"  {colorize('[OK]', Colors.GREEN)}   {msg}", flush=True)
 
     def skip(self, msg: str) -> None:
-        print(f"  {colorize('[SKIP]', Colors.DIM)} {msg}")
+        print(f"  {colorize('[SKIP]', Colors.DIM)} {msg}", flush=True)
 
     def dry(self, msg: str) -> None:
-        print(f"  {colorize('[DRY]', Colors.MAGENTA)}  {msg}")
+        print(f"  {colorize('[DRY]', Colors.MAGENTA)}  {msg}", flush=True)
 
     def warn(self, msg: str) -> None:
-        print(f"  {colorize('[WARN]', Colors.YELLOW)} {msg}")
+        print(f"  {colorize('[WARN]', Colors.YELLOW)} {msg}", flush=True)
 
     def err(self, msg: str) -> None:
-        print(f"  {colorize('[ERR]', Colors.RED)}  {msg}", file=sys.stderr)
+        print(f"  {colorize('[ERR]', Colors.RED)}  {msg}", file=sys.stderr, flush=True)
 
     def debug(self, msg: str) -> None:
         if self.verbose:
-            print(f"  {colorize('[DBG]', Colors.DIM)}  {msg}")
+            print(f"  {colorize('[DBG]', Colors.DIM)}  {msg}", flush=True)
 
 
 class EnvInfo:
@@ -758,6 +759,7 @@ class Context:
         env_extra: Optional[Dict[str, str]] = None,
         input_text: Optional[str] = None,
         capture: bool = False,
+        cwd: Optional[Path] = None,
     ) -> Optional[subprocess.CompletedProcess]:
         full_cmd = list(cmd)
         if sudo:
@@ -781,6 +783,7 @@ class Context:
             input=input_text,
             capture_output=capture,
             env=run_env,
+            cwd=str(cwd) if cwd else None,
         )
 
     def dbus_env(self) -> Dict[str, str]:
@@ -808,15 +811,47 @@ class Context:
         self._assets_extracted = dest
         return dest
 
-    def fetch_file(self, url: str, dest: Path, timeout: int = 30) -> None:
+    def fetch_file(self, url: str, dest: Path, timeout: int = 30, label: Optional[str] = None) -> None:
         final_url = self.download_url(url)
         if self.dry_run:
             self.log.dry(f"download {final_url} -> {dest}")
             return
         dest.parent.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(final_url, headers={"User-Agent": "dotfiles-installer/1.0"})
+        show_progress = sys.stdout.isatty()
+        name = label or dest.name
         with urllib.request.urlopen(req, timeout=timeout) as resp, open(dest, "wb") as out:
-            shutil.copyfileobj(resp, out)
+            raw_len = resp.headers.get("Content-Length")
+            total = int(raw_len) if raw_len and raw_len.isdigit() else 0
+            downloaded = 0
+            start = time.monotonic()
+            last_draw = 0.0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+                downloaded += len(chunk)
+                if show_progress:
+                    now = time.monotonic()
+                    if now - last_draw >= 0.12 or (total and downloaded >= total):
+                        last_draw = now
+                        elapsed = max(now - start, 0.001)
+                        speed_mb = (downloaded / (1024 * 1024)) / elapsed
+                        dl_mb = downloaded / (1024 * 1024)
+                        if total > 0:
+                            pct = min(100, int(downloaded * 100 / total))
+                            tot_mb = total / (1024 * 1024)
+                            filled = int(pct / 5)
+                            bar = "=" * filled + ("-" * (20 - filled))
+                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} [{bar}] {pct:3d}% ({dl_mb:.1f}/{tot_mb:.1f} MB) {speed_mb:.1f} MB/s"
+                        else:
+                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} {dl_mb:.1f} MB ({speed_mb:.1f} MB/s)"
+                        sys.stdout.write(line + "\033[K")
+                        sys.stdout.flush()
+            if show_progress and downloaded > 0:
+                sys.stdout.write("\n")
+                sys.stdout.flush()
 
 
 # ---------------------------------------------------------------------------

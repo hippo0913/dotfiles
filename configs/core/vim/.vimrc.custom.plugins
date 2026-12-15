@@ -19,4 +19,8 @@
 
 " 现代低饱和暗色主题（与 VS Code / Cursor Catppuccin Mocha 统一）
 Plug 'catppuccin/vim', { 'as': 'catppuccin' }
-"
+
+" 现代前端语法高亮（按文件类型懒加载，不拖慢其他文件）
+Plug 'leafgarland/typescript-vim', { 'for': ['typescript', 'typescriptreact'] }
+Plug 'maxmellon/vim-jsx-pretty', { 'for': ['javascript', 'javascriptreact', 'typescriptreact'] }
+Plug 'posva/vim-vue', { 'for': 'vue' }

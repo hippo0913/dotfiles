@@ -674,11 +674,11 @@ for name in {expected_plugins!r}:
         self.assertIn("skipped by host preference", res_quiet.stdout)
         self.assertFalse(call_log.exists())
 
-        # 2d. --reconfigure overrides saved pref; answering 'y' + confirming plan installs plugins & remembers True
+        # 2d. --reconfigure overrides saved pref; answering 'y' (:PlugInstall), 's' (skip coc exts), 'y' (confirm)
         res_yes = run_cli(
             ["--only", "vim", "--no-sudo", "--reconfigure", "--lang", "en"],
             prompt_env,
-            input_text="y\ny\n",
+            input_text="y\ns\ny\n",
         )
         self.assertEqual(res_yes.returncode, 0, res_yes.stderr + res_yes.stdout)
         self.assertEqual(json.loads(prefs_file.read_text(encoding="utf-8")).get("vim.install_plugins"), True)
@@ -833,6 +833,88 @@ for name in {expected_plugins!r}:
             with mock.patch("builtins.input", side_effect=EOFError):
                 self.assertFalse(ctx.confirm("Proceed?"))
                 self.assertFalse(ctx.prompt_feature_pref("toolchains.rust", "Install Rust?"))
+
+    def test_vim_coc_extensions_interactive_match_vs_all_and_prefs(self) -> None:
+        from modules.m04_vim import VimModule
+
+        # Pre-populate all vim-plug plugins so :PlugInstall is already satisfied
+        plugged = self.fake_home / ".vim" / "plugged"
+        for name in VimModule._expected_plugin_names(REPO_ROOT / "configs" / "core" / "vim"):
+            (plugged / name).mkdir(parents=True, exist_ok=True)
+        self.assertIn("typescript-vim", VimModule._expected_plugin_names(REPO_ROOT / "configs" / "core" / "vim"))
+        self.assertIn("vim-jsx-pretty", VimModule._expected_plugin_names(REPO_ROOT / "configs" / "core" / "vim"))
+        self.assertIn("vim-vue", VimModule._expected_plugin_names(REPO_ROOT / "configs" / "core" / "vim"))
+
+        # Isolated PATH containing ONLY mock node + mock npm (no clangd, no python3) + user-space cargo & go
+        mock_bin = self.tmp / "coc_mock_bin"
+        mock_bin.mkdir()
+        npm_log = self.tmp / "coc_npm.log"
+        for tool in ("node", "vim", "git"):
+            p = mock_bin / tool
+            p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+        for rel in (".cargo/bin/cargo", ".cargo/bin/rustc", ".local/go/bin/go"):
+            p = self.fake_home / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+
+        (mock_bin / "npm").write_text(
+            f"#!{sys.executable}\n"
+            "import json, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            f"open({str(npm_log)!r}, 'a', encoding='utf-8').write(' '.join(args) + '\\n')\n"
+            "exts = [a for a in args if a.startswith('coc-')]\n"
+            "cwd = pathlib.Path.cwd()\n"
+            "pkg = cwd / 'package.json'\n"
+            "data = json.loads(pkg.read_text(encoding='utf-8')) if pkg.is_file() else {'dependencies': {}}\n"
+            "for e in exts:\n"
+            "    data.setdefault('dependencies', {})[e] = '1.0.0'\n"
+            "    (cwd / 'node_modules' / e).mkdir(parents=True, exist_ok=True)\n"
+            "pkg.write_text(json.dumps(data, indent=2), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        (mock_bin / "npm").chmod(0o755)
+
+        env = dict(self.base_env)
+        env.pop("DOTFILES_SKIP_NETWORK", None)
+        env["DOTFILES_FORCE_PROMPT"] = "1"
+        env["PATH"] = str(mock_bin)
+
+        # 1. Interactive prompt shows BOTH [m] matched scope and [a] all 10; choose 'm' + confirm 'y'
+        r_match = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], env, input_text="m\ny\n")
+        self.assertEqual(r_match.returncode, 0, r_match.stderr + r_match.stdout)
+        self.assertIn("[m] Match host languages", r_match.stdout)
+        self.assertIn("[a] Install all 10", r_match.stdout)
+        self.assertIn("[1/3] Installing Rust coc.nvim extension(s): coc-rust-analyzer", r_match.stdout)
+        self.assertIn("[3/3] Installing Frontend coc.nvim extension(s):", r_match.stdout)
+
+        prefs_file = Path(env["XDG_CONFIG_HOME"]) / "dotfiles" / "prefs.json"
+        self.assertEqual(json.loads(prefs_file.read_text(encoding="utf-8")).get("vim.coc_extensions"), "match")
+
+        ext_dir = Path(env["XDG_CONFIG_HOME"]) / "coc" / "extensions"
+        self.assertTrue((ext_dir / "node_modules" / "coc-rust-analyzer").is_dir())
+        self.assertTrue((ext_dir / "node_modules" / "coc-go").is_dir())
+        self.assertTrue((ext_dir / "node_modules" / "coc-tsserver").is_dir())
+        self.assertTrue((ext_dir / "node_modules" / "coc-prettier").is_dir())
+        self.assertFalse((ext_dir / "node_modules" / "coc-clangd").exists())
+        self.assertFalse((ext_dir / "node_modules" / "coc-pyright").exists())
+
+        calls_after_match = npm_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(calls_after_match), 3)
+
+        # 2. Second run with saved 'match' pref is 100% idempotent (no prompts, 0 extra npm calls)
+        r_idem = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], env, input_text="")
+        self.assertEqual(r_idem.returncode, 0, r_idem.stderr + r_idem.stdout)
+        self.assertEqual(len(npm_log.read_text(encoding="utf-8").splitlines()), 3)
+
+        # 3. --reconfigure choosing 'a' installs only the remaining missing groups (cpp + python)
+        r_all = run_cli(["--only", "vim", "--no-sudo", "--reconfigure", "--lang", "en"], env, input_text="a\ny\n")
+        self.assertEqual(r_all.returncode, 0, r_all.stderr + r_all.stdout)
+        self.assertEqual(json.loads(prefs_file.read_text(encoding="utf-8")).get("vim.coc_extensions"), "all")
+        self.assertTrue((ext_dir / "node_modules" / "coc-clangd").is_dir())
+        self.assertTrue((ext_dir / "node_modules" / "coc-pyright").is_dir())
+        self.assertEqual(len(npm_log.read_text(encoding="utf-8").splitlines()), 5)
 
 
 if __name__ == "__main__":

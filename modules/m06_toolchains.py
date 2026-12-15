@@ -23,7 +23,7 @@ class ToolchainsModule(ModuleBase):
     name = "多语言工具链"
     name_en = "Language Toolchains"
     category = "core"
-    order = 60
+    order = 35
     description = "按需安装 Rust / Go / Python uv / 前端 (Node+pnpm+TS)，用户态免 sudo"
     description_en = "Opt-in Rust / Go / Python uv / Frontend (Node+pnpm+TS) in user-space"
 
@@ -37,8 +37,8 @@ class ToolchainsModule(ModuleBase):
         (
             "go",
             "toolchains.go",
-            "Go (official stable binary -> ~/.local/go)",
-            "Go（官方稳定版二进制 -> ~/.local/go）",
+            "Go + gopls (official stable binary -> ~/.local/go)",
+            "Go + gopls（官方稳定版二进制 -> ~/.local/go）",
         ),
         (
             "uv",
@@ -203,7 +203,9 @@ class ToolchainsModule(ModuleBase):
             return
         with tempfile.TemporaryDirectory() as tmp:
             installer = Path(tmp) / "rustup-init.sh"
-            ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60)
+            ctx.log.info(ctx.t("[1/2] Downloading rustup installer ...", "[1/2] 正在下载 rustup 安装脚本..."))
+            ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60, label="rustup-init.sh")
+            ctx.log.info(ctx.t("[2/2] Running rustup (rustc, cargo, rust-analyzer) ...", "[2/2] 正在安装 Rust 工具链（rustc、cargo、rust-analyzer）..."))
             ctx.run_cmd(
                 ["sh", str(installer), "-y", "--no-modify-path", "--component", "rust-analyzer"],
                 env_extra={
@@ -221,6 +223,7 @@ class ToolchainsModule(ModuleBase):
             ctx.log.dry(f"download latest stable Go ({go_os}/{go_arch}) -> {dest}")
             return
 
+        ctx.log.info(ctx.t("[1/4] Querying latest stable Go release ...", "[1/4] 正在查询 Go 最新稳定版本..."))
         releases = self._fetch_json("https://go.dev/dl/?mode=json", timeout=30)
         if not isinstance(releases, list):
             raise RuntimeError("Unexpected response from go.dev/dl/?mode=json")
@@ -243,12 +246,15 @@ class ToolchainsModule(ModuleBase):
 
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / filename
-            ctx.log.info(ctx.t(f"Downloading {filename} ...", f"正在下载 {filename} ..."))
-            ctx.fetch_file(url, archive, timeout=180)
+            ctx.log.info(ctx.t(f"[2/4] Downloading {filename} ...", f"[2/4] 正在下载 {filename} ..."))
+            ctx.fetch_file(url, archive, timeout=180, label=filename)
             if expected_sha:
+                ctx.log.info(ctx.t("[3/4] Verifying SHA-256 & extracting Go ...", "[3/4] 正在校验 SHA-256 并解压 Go..."))
                 actual_sha = self._sha256(archive)
                 if actual_sha != expected_sha:
                     raise RuntimeError(f"SHA256 mismatch for {filename}: expected {expected_sha}, got {actual_sha}")
+            else:
+                ctx.log.info(ctx.t("[3/4] Extracting Go ...", "[3/4] 正在解压 Go..."))
 
             extract_dir = Path(tmp) / "extract"
             extract_dir.mkdir(parents=True, exist_ok=True)
@@ -264,6 +270,24 @@ class ToolchainsModule(ModuleBase):
             shutil.move(str(extracted_go), str(dest))
         ctx.log.ok(ctx.t(f"Installed Go ({filename}) -> {dest}", f"已安装 Go ({filename}) -> {dest}"))
 
+        go_bin = dest / "bin" / "go"
+        gopath = ctx.env.home / "go"
+        gobin = gopath / "bin"
+        if not (gobin / "gopls").is_file() and not shutil.which("gopls"):
+            try:
+                ctx.log.info(ctx.t("[4/4] Installing gopls (Go language server) ...", "[4/4] 正在安装 gopls（Go 语言服务）..."))
+                ctx.run_cmd(
+                    [str(go_bin), "install", "golang.org/x/tools/gopls@latest"],
+                    env_extra={
+                        "GOPATH": str(gopath),
+                        "GOBIN": str(gobin),
+                        "PATH": f"{dest / 'bin'}:{gobin}:{os.environ.get('PATH', '')}",
+                    },
+                )
+                ctx.log.ok(ctx.t(f"Installed gopls -> {gobin / 'gopls'}", f"已安装 gopls -> {gobin / 'gopls'}"))
+            except Exception as exc:
+                ctx.warn(ctx.t(f"Failed to install gopls: {exc}", f"安装 gopls 失败: {exc}"))
+
     def _install_uv(self, ctx: Context) -> None:
         if ctx.dry_run:
             ctx.log.dry(f"install uv -> {ctx.env.local_bin / 'uv'} (UV_NO_MODIFY_PATH=1)")
@@ -271,7 +295,9 @@ class ToolchainsModule(ModuleBase):
         ctx.env.local_bin.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
             installer = Path(tmp) / "uv-install.sh"
-            ctx.fetch_file("https://astral.sh/uv/install.sh", installer, timeout=60)
+            ctx.log.info(ctx.t("[1/2] Downloading uv installer ...", "[1/2] 正在下载 uv 安装脚本..."))
+            ctx.fetch_file("https://astral.sh/uv/install.sh", installer, timeout=60, label="uv-install.sh")
+            ctx.log.info(ctx.t("[2/2] Installing uv binary ...", "[2/2] 正在安装 uv 二进制..."))
             ctx.run_cmd(
                 ["sh", str(installer)],
                 env_extra={
@@ -343,6 +369,7 @@ class ToolchainsModule(ModuleBase):
         npm_prefix = home / ".npm-global"
 
         if "pnpm" in missing:
+            ctx.log.info(ctx.t("Enabling pnpm & yarn ...", "正在启用 pnpm 与 yarn ..."))
             ctx.env.local_bin.mkdir(parents=True, exist_ok=True)
             if corepack_bin:
                 ctx.run_cmd(
@@ -364,6 +391,7 @@ class ToolchainsModule(ModuleBase):
 
         if "tsc" in missing:
             if npm_bin:
+                ctx.log.info(ctx.t("Installing TypeScript (tsc) via npm ...", "正在通过 npm 安装 TypeScript (tsc) ..."))
                 npm_prefix.mkdir(parents=True, exist_ok=True)
                 ctx.run_cmd([npm_bin, "install", "-g", "--prefix", str(npm_prefix), "typescript"], env_extra=env_extra)
                 ctx.log.ok(
