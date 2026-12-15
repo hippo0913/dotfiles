@@ -1,4 +1,9 @@
 #!/bin/bash
+# Idempotently set hid_apple fnmode=2 so F1-F12 act as standard function keys.
+#
+# Usage:
+#   sudo change_keyboard_fn.sh
+
 set -e
 
 FNMODE_FILE="/sys/module/hid_apple/parameters/fnmode"

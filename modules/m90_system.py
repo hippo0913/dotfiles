@@ -6,6 +6,8 @@ from core.base import Context, ModuleBase
 
 
 class SystemModule(ModuleBase):
+    """Stage opt-in privileged helper scripts into ``~/bin`` without executing them."""
+
     id = "system"
     name = "系统底层辅助脚本"
     name_en = "System Helper Scripts"
@@ -26,6 +28,14 @@ class SystemModule(ModuleBase):
         return sorted(p.name for p in sdir.glob("*.sh"))
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify that all system helper scripts are staged in ``~/bin``.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         sdir = ctx.configs / "system" / "scripts"
         scripts = self._scripts(ctx)
         missing = [name for name in scripts if not (ctx.env.home / "bin" / name).is_file()]
@@ -38,6 +48,11 @@ class SystemModule(ModuleBase):
         return False, ctx.t(f"Pending deployment to ~/bin: {items}", f"待部署到 ~/bin: {items}")
 
     def apply(self, ctx: Context) -> None:
+        """Copy executable helper scripts into ``~/bin`` for manual execution.
+
+        Args:
+            ctx: Shared execution context.
+        """
         sdir = ctx.configs / "system" / "scripts"
         for name in self._scripts(ctx):
             ctx.ensure_copy(sdir / name, ctx.env.home / "bin" / name, executable=True)

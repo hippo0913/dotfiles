@@ -17,6 +17,8 @@ ZSHRC_LOCAL_STUB = """# Machine-local Zsh overrides (NOT tracked by ~/dotfiles g
 
 
 class ShellModule(ModuleBase):
+    """Manage Zsh, Powerlevel10k, UTF-8 locales, default login shell, and OMZ."""
+
     id = "shell"
     name = "Zsh & P10k"
     name_en = "Zsh & P10k"
@@ -26,6 +28,14 @@ class ShellModule(ModuleBase):
     description_en = "Zsh + Oh-My-Zsh + Powerlevel10k + ~/.zshrc.local isolation"
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify that ``.zshrc``, ``.p10k.zsh``, and ``.zshrc.local`` are aligned.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         src_dir = ctx.configs / "core" / "shell"
         zshrc_ok = ctx.is_linked_to(ctx.env.home / ".zshrc", src_dir / ".zshrc")
         p10k_ok = ctx.is_linked_to(ctx.env.home / ".p10k.zsh", src_dir / ".p10k.zsh")
@@ -86,6 +96,11 @@ class ShellModule(ModuleBase):
         return zsh_bin
 
     def _ensure_default_zsh(self, ctx: Context) -> None:
+        """Switch the user's default login shell to Zsh via ``sudo chsh`` if needed.
+
+        Args:
+            ctx: Shared execution context.
+        """
         zsh_path = self._resolve_zsh_path()
         if not zsh_path:
             ctx.log.info(
@@ -156,6 +171,11 @@ class ShellModule(ModuleBase):
         return name.strip().lower().replace("-", "").replace("_", "")
 
     def _ensure_utf8_locales(self, ctx: Context) -> None:
+        """Generate required UTF-8 locales on Debian/Ubuntu when missing.
+
+        Args:
+            ctx: Shared execution context.
+        """
         if not ctx.env.is_ubuntu_or_debian:
             return
         avail = self._available_locales()
@@ -202,6 +222,11 @@ class ShellModule(ModuleBase):
             )
 
     def apply(self, ctx: Context) -> None:
+        """Link shell configs, ensure UTF-8 locales & Zsh login shell, and clone OMZ.
+
+        Args:
+            ctx: Shared execution context.
+        """
         src_dir = ctx.configs / "core" / "shell"
         ctx.ensure_symlink(src_dir / ".zshrc", ctx.env.home / ".zshrc")
         ctx.ensure_symlink(src_dir / ".p10k.zsh", ctx.env.home / ".p10k.zsh")

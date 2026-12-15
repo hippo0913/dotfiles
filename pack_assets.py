@@ -23,6 +23,14 @@ RIME_SKIP_PARTS = {".git", "build", "sync", "installation.yaml", "user.yaml"}
 
 
 def _rime_tar_filter(tarinfo: tarfile.TarInfo):
+    """Filter out user-specific Rime state and custom patches when packing.
+
+    Args:
+        tarinfo: Candidate tar archive entry under the Rime data directory.
+
+    Returns:
+        ``tarinfo`` to include in the bundle, or ``None`` to exclude.
+    """
     parts = Path(tarinfo.name).parts
     if any(p in RIME_SKIP_PARTS or p.endswith(".userdb") for p in parts):
         return None
@@ -32,6 +40,15 @@ def _rime_tar_filter(tarinfo: tarfile.TarInfo):
 
 
 def collect_items(home: Path) -> List[Tuple[Path, str]]:
+    """Collect locally installed offline assets under ``home``.
+
+    Args:
+        home: User home directory to scan for CLI binaries, fonts, themes,
+            icons, and upstream Rime Ice schemas.
+
+    Returns:
+        List of ``(source_path, archive_relative_name)`` pairs.
+    """
     items: List[Tuple[Path, str]] = []
     local_bin = home / ".local" / "bin"
     for b in CLI_BINARIES:
@@ -66,6 +83,11 @@ def collect_items(home: Path) -> List[Tuple[Path, str]]:
 
 
 def main() -> int:
+    """Parse CLI arguments and package local assets into a ``.tar.gz`` bundle.
+
+    Returns:
+        ``0`` on success, ``1`` if no packable assets were found.
+    """
     parser = argparse.ArgumentParser(description="Pack local heavy assets into offline tar.gz")
     parser.add_argument(
         "-o",

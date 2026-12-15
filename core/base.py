@@ -34,7 +34,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def detect_lang(explicit: Optional[str] = None) -> str:
-    """Resolve UI language ('en' or 'zh'): CLI --lang > DOTFILES_LANG > LC_ALL/LC_MESSAGES/LANG."""
+    """Resolve UI output language using precedence rules.
+
+    Precedence order: explicit CLI ``--lang`` > ``DOTFILES_LANG`` >
+    ``LC_ALL`` > ``LC_MESSAGES`` > ``LANG`` > fallback ``"en"``.
+
+    Args:
+        explicit: Optional language code passed via ``--lang``.
+
+    Returns:
+        Normalized language identifier, either ``"en"`` or ``"zh"``.
+    """
     candidates = [
         explicit,
         os.environ.get("DOTFILES_LANG"),
@@ -56,10 +66,22 @@ def detect_lang(explicit: Optional[str] = None) -> str:
 
 
 def tr(lang: str, en: str, zh: str) -> str:
+    """Select localized text according to the active language code.
+
+    Args:
+        lang: Active language identifier (``"zh"`` or ``"en"``).
+        en: English text variant.
+        zh: Simplified Chinese text variant.
+
+    Returns:
+        The matching localized string.
+    """
     return zh if lang == "zh" else en
 
 
 class Colors:
+    """ANSI escape constants and TTY color capability check."""
+
     RESET = "\033[0m"
     BOLD = "\033[1m"
     DIM = "\033[2m"
@@ -72,10 +94,20 @@ class Colors:
 
     @classmethod
     def enabled(cls) -> bool:
+        """Return True when stdout is a TTY and ``NO_COLOR`` is unset."""
         return sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
 
 def colorize(text: str, code: str) -> str:
+    """Wrap text in an ANSI color sequence when terminal colors are enabled.
+
+    Args:
+        text: Plain text to format.
+        code: ANSI prefix sequence (e.g., ``Colors.GREEN``).
+
+    Returns:
+        Colored text on interactive TTYs, or unmodified text otherwise.
+    """
     if not Colors.enabled():
         return text
     return f"{code}{text}{Colors.RESET}"
@@ -85,7 +117,17 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def display_width(text: str) -> int:
-    """Compute monospace terminal column width (handles CJK wide chars and ANSI escapes)."""
+    """Compute monospace terminal column width of a string.
+
+    Strips ANSI color escapes, skips combining marks, and counts East Asian
+    wide/fullwidth characters as 2 columns.
+
+    Args:
+        text: String that may contain CJK characters or ANSI escapes.
+
+    Returns:
+        Visible column count in a monospace terminal.
+    """
     plain = _ANSI_RE.sub("", text)
     width = 0
     for ch in plain:
@@ -96,13 +138,28 @@ def display_width(text: str) -> int:
 
 
 def pad_display(text: str, width: int) -> str:
-    """Right-pad text with spaces to the target terminal display width."""
+    """Right-pad text with ASCII spaces to reach a target display column width.
+
+    Args:
+        text: Input string (may include CJK characters or ANSI sequences).
+        width: Desired minimum terminal column width.
+
+    Returns:
+        Padded string whose display width is at least ``width``.
+    """
     gap = width - display_width(text)
     return text + (" " * gap if gap > 0 else "")
 
 
 class Logger:
+    """Structured console logger with ANSI level badges and immediate flush."""
+
     def __init__(self, verbose: bool = False) -> None:
+        """Initialize the logger.
+
+        Args:
+            verbose: If True, emit ``[DBG]`` diagnostic messages.
+        """
         self.verbose = verbose
 
     def header(self, msg: str) -> None:
@@ -349,6 +406,17 @@ def strip_jsonc(raw: str) -> str:
 
 
 def load_jsonc(path: Path) -> Dict[str, Any]:
+    """Load a JSON or JSONC file into a Python dictionary.
+
+    Args:
+        path: Path to the JSON/JSONC file.
+
+    Returns:
+        Parsed top-level JSON object, or an empty dict if the file is blank.
+
+    Raises:
+        ValueError: If the top-level JSON value is not an object.
+    """
     raw = path.read_text(encoding="utf-8")
     if not raw.strip():
         return {}
@@ -359,7 +427,18 @@ def load_jsonc(path: Path) -> Dict[str, Any]:
 
 
 def deep_merge_dict(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
-    """Return a new dict merging overlay onto base (recursive for nested dicts)."""
+    """Recursively merge ``overlay`` keys onto a copy of ``base``.
+
+    Nested dictionaries are merged key-by-key; scalar and list values in
+    ``overlay`` replace those in ``base``.
+
+    Args:
+        base: Existing configuration dictionary (preserved unmodified).
+        overlay: Incoming overrides to apply on top of ``base``.
+
+    Returns:
+        A newly allocated merged dictionary.
+    """
     merged: Dict[str, Any] = dict(base)
     for k, v in overlay.items():
         if k in merged and isinstance(merged[k], dict) and isinstance(v, dict):
@@ -370,7 +449,15 @@ def deep_merge_dict(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, 
 
 
 def dict_contains_subset(target: Dict[str, Any], subset: Dict[str, Any]) -> bool:
-    """Check whether target already contains all key/value pairs of subset recursively."""
+    """Check whether ``target`` recursively contains every key/value in ``subset``.
+
+    Args:
+        target: Candidate full dictionary (e.g., live user settings).
+        subset: Required baseline key/value pairs.
+
+    Returns:
+        True if all keys and values in ``subset`` match those in ``target``.
+    """
     for k, v in subset.items():
         if k not in target:
             return False
@@ -383,11 +470,22 @@ def dict_contains_subset(target: Dict[str, Any], subset: Dict[str, Any]) -> bool
 
 
 # ---------------------------------------------------------------------------
-# Secret & private-info static scanner
+# Archive extraction safety & Secret / private-info static scanner
 # ---------------------------------------------------------------------------
 
 def safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
-    """Safely extract tar archive into dest, blocking Zip-Slip path traversal and escaping links."""
+    """Safely extract a tar archive into a destination directory.
+
+    Validates every member path and symbolic/hard link target before extraction
+    to block Zip-Slip traversal, and enables ``filter="data"`` on Python 3.12+.
+
+    Args:
+        tf: Open ``tarfile.TarFile`` handle.
+        dest: Target extraction directory.
+
+    Raises:
+        ValueError: If any archive member or link escapes ``dest``.
+    """
     dest_resolved = dest.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     for member in tf.getmembers():
@@ -730,7 +828,19 @@ class Context:
             return False
 
     def ensure_symlink(self, source: Path, target: Path) -> bool:
-        """Idempotently symlink target -> source with automatic backup. Returns True if changed."""
+        """Idempotently symlink ``target`` to ``source`` with automatic backup.
+
+        Args:
+            source: Source file or directory inside the dotfiles repository.
+            target: Destination symlink path on the host.
+
+        Returns:
+            True if the symlink was created/updated (or would be in dry-run),
+            False if it already points to ``source``.
+
+        Raises:
+            FileNotFoundError: If ``source`` does not exist.
+        """
         source = source.resolve()
         if not source.exists():
             raise FileNotFoundError(f"Missing dotfiles source: {source}")
@@ -852,6 +962,21 @@ class Context:
         capture: bool = False,
         cwd: Optional[Path] = None,
     ) -> Optional[subprocess.CompletedProcess]:
+        """Execute an external command with dry-run, optional sudo, and logging.
+
+        Args:
+            cmd: Command and arguments sequence.
+            sudo: If True, prepend ``sudo`` unless ``self.no_sudo`` is active.
+            check: If True, raise ``CalledProcessError`` on non-zero exit.
+            env_extra: Optional environment variable overrides for the child.
+            input_text: Optional stdin string passed to the subprocess.
+            capture: If True, capture stdout and stderr instead of streaming.
+            cwd: Optional working directory for the subprocess.
+
+        Returns:
+            Completed subprocess result, or ``None`` when skipped via
+            ``--dry-run`` or ``--no-sudo``.
+        """
         full_cmd = list(cmd)
         if sudo:
             if self.no_sudo:
@@ -903,6 +1028,15 @@ class Context:
         return dest
 
     def fetch_file(self, url: str, dest: Path, timeout: int = 30, label: Optional[str] = None) -> None:
+        """Download a URL to ``dest`` with live progress output on TTYs.
+
+        Args:
+            url: Source HTTP(S) URL (rewritten via ``gh_proxy`` if applicable).
+            dest: Local file path to write.
+            timeout: Socket timeout in seconds.
+            label: Optional display label for the progress bar (defaults to
+                ``dest.name``).
+        """
         final_url = self.download_url(url)
         if self.dry_run:
             self.log.dry(f"download {final_url} -> {dest}")

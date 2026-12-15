@@ -20,6 +20,8 @@ from core.base import Colors, Context, ModuleBase, colorize, safe_extract_tar
 
 
 class ToolchainsModule(ModuleBase):
+    """Manage opt-in user-space Rust, Go, Python ``uv``, and frontend toolchains."""
+
     id = "toolchains"
     name = "多语言工具链"
     name_en = "Language Toolchains"
@@ -133,6 +135,15 @@ class ToolchainsModule(ModuleBase):
     # --- Module lifecycle -------------------------------------------------
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Audit installed and opted-in language toolchains on the host.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``. Returns False only when an
+            explicitly opted-in toolchain is missing.
+        """
         installed: List[str] = []
         missing_opted_in: List[str] = []
         optional_avail: List[str] = []
@@ -164,6 +175,14 @@ class ToolchainsModule(ModuleBase):
         return True, "; ".join(parts)
 
     def prepare(self, ctx: Context) -> None:
+        """Present a single numbered multi-select prompt for undecided toolchains.
+
+        Persists chosen installations and exclusions into ``prefs.json`` so
+        subsequent updates run without re-prompting.
+
+        Args:
+            ctx: Shared execution context.
+        """
         self._decisions = {}
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             return
@@ -554,6 +573,11 @@ class ToolchainsModule(ModuleBase):
                 ctx.warn(ctx.t("npm not found; cannot install typescript", "未找到 npm，无法安装 typescript"))
 
     def apply(self, ctx: Context) -> None:
+        """Install all opted-in missing toolchains into user-space directories.
+
+        Args:
+            ctx: Shared execution context.
+        """
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             ctx.log.skip(
                 ctx.t(

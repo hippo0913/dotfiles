@@ -13,6 +13,8 @@ from core.base import Context, ModuleBase, safe_extract_tar
 
 
 class CliModule(ModuleBase):
+    """Manage ``bat`` configuration and modern CLI binaries under ``~/.local/bin``."""
+
     id = "cli"
     name = "现代 CLI 工具链"
     name_en = "Modern CLI Tools"
@@ -37,6 +39,14 @@ class CliModule(ModuleBase):
         return False
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Check whether ``bat`` config and all manifest CLI tools are available.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         bat_src = ctx.configs / "core" / "cli" / "bat.config"
         bat_ok = ctx.is_linked_to(ctx.env.xdg_config / "bat" / "config", bat_src)
         missing = [t["name"] for t in self._manifest(ctx) if not self._has_tool(ctx, t["binary"])]
@@ -54,6 +64,16 @@ class CliModule(ModuleBase):
         return False, "; ".join(parts)
 
     def _install_from_tarball(self, tar_path: Path, binary: str, dest: Path) -> bool:
+        """Safely extract ``binary`` from a release tarball into ``dest``.
+
+        Args:
+            tar_path: Downloaded archive path.
+            binary: Executable file name to locate inside the archive.
+            dest: Destination path under ``~/.local/bin``.
+
+        Returns:
+            True if the binary was found and installed, False otherwise.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             with tarfile.open(tar_path, "r:*") as tf:
                 safe_extract_tar(tf, Path(tmp))
@@ -66,6 +86,14 @@ class CliModule(ModuleBase):
         return False
 
     def apply(self, ctx: Context) -> None:
+        """Symlink ``bat`` config and install missing CLI binaries.
+
+        Resolution priority: offline ``--assets-tar`` bundle > Homebrew (macOS)
+        > direct GitHub Release tarball download.
+
+        Args:
+            ctx: Shared execution context.
+        """
         bat_src = ctx.configs / "core" / "cli" / "bat.config"
         ctx.ensure_symlink(bat_src, ctx.env.xdg_config / "bat" / "config")
 

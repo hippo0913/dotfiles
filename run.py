@@ -59,7 +59,14 @@ CATEGORY_LABELS = {
 
 
 def discover_modules() -> List[ModuleBase]:
-    """Dynamically load all ModuleBase subclasses from modules/ (fishros importlib pattern)."""
+    """Dynamically discover and instantiate all ``ModuleBase`` plugins.
+
+    Scans ``modules/`` via ``pkgutil`` and sorts discovered modules by
+    ``(order, id)`` so execution order stays deterministic.
+
+    Returns:
+        Ordered list of instantiated module objects.
+    """
     import modules  # type: ignore
 
     found: List[ModuleBase] = []
@@ -86,6 +93,20 @@ def resolve_selection(
     requested_ids: Sequence[str],
     include_deps: bool = True,
 ) -> List[ModuleBase]:
+    """Resolve requested module IDs into a topologically sorted execution list.
+
+    Args:
+        all_modules: Full catalog of discovered modules.
+        requested_ids: User-selected module IDs.
+        include_deps: If True, recursively include each module's ``deps``.
+
+    Returns:
+        Deduplicated list of modules with dependencies ordered first.
+
+    Raises:
+        ValueError: If any requested ID does not exist.
+        RuntimeError: If a dependency is missing or forms a cycle.
+    """
     by_id: Dict[str, ModuleBase] = {m.id: m for m in all_modules}
     unknown = [mid for mid in requested_ids if mid not in by_id]
     if unknown:
@@ -211,6 +232,15 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
 
 
 def run_check(selected: Sequence[ModuleBase], ctx: Context) -> int:
+    """Run read-only status checks across selected modules.
+
+    Args:
+        selected: Modules to audit.
+        ctx: Shared execution context.
+
+    Returns:
+        Process exit code (``0`` on completed audit).
+    """
     ctx.log.header(f"{ctx.t('Read-Only Status Check', '只读状态体检')} ({ctx.env.summary()})")
     unsynced = 0
     for mod in selected:
@@ -239,6 +269,20 @@ def run_check(selected: Sequence[ModuleBase], ctx: Context) -> int:
 
 
 def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
+    """Execute Plan-and-Apply across selected modules with rollback generation.
+
+    Phase 1 runs ``check()`` and ``prepare()`` across all modules to gather any
+    undecided per-host preferences and preview pending actions before touching
+    disk. Phase 2 applies changes, runs ``verify()``, and writes ``restore.sh``
+    whenever backups were created.
+
+    Args:
+        selected: Ordered modules to apply.
+        ctx: Shared execution context.
+
+    Returns:
+        ``0`` on success (or user cancellation), ``1`` if any module failed.
+    """
     # Phase 1: Plan & collect any undecided per-machine preferences BEFORE touching disk
     planned_items: List[tuple] = []
     for mod in selected:
@@ -313,6 +357,15 @@ def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
 
 
 def run_snapshot(selected: Sequence[ModuleBase], ctx: Context) -> int:
+    """Reverse-export live host configs into ``configs/`` and run secret audit.
+
+    Args:
+        selected: Modules whose ``snapshot()`` hooks should run.
+        ctx: Shared execution context.
+
+    Returns:
+        ``0`` if the post-snapshot secret scan is clean, ``2`` on findings.
+    """
     ctx.log.header(ctx.t("Reverse Snapshot: Export Live Configs", "反向快照：从当前环境导出配置清单"))
     updated: List[str] = []
     for mod in selected:
@@ -346,6 +399,11 @@ def run_snapshot(selected: Sequence[ModuleBase], ctx: Context) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Construct the CLI argument parser for ``run.py``.
+
+    Returns:
+        Configured ``argparse.ArgumentParser`` instance.
+    """
     p = argparse.ArgumentParser(
         description="Personal dotfiles & environment manager (zero-dependency Python 3)"
     )
@@ -371,7 +429,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_git_pull(ctx: Context, orig_argv: Optional[Sequence[str]], should_reexec: bool) -> int:
-    """Fast-forward pull dotfiles repo; optionally re-exec so updated code runs follow-up actions."""
+    """Fast-forward pull the repository and optionally re-exec ``run.py``.
+
+    Refuses to pull when the working tree has uncommitted changes. When
+    ``HEAD`` advances and ``should_reexec`` is True, replaces the current
+    process via ``os.execve`` so newly pulled code executes immediately.
+
+    Args:
+        ctx: Shared execution context.
+        orig_argv: Original CLI arguments (used when re-executing).
+        should_reexec: Whether to re-exec into the updated ``run.py``.
+
+    Returns:
+        ``0`` on success or clean dry-run, ``1`` on git error or dirty tree.
+    """
     if os.environ.get("DOTFILES_PULLED") == "1":
         return 0
     if not shutil.which("git"):
@@ -452,6 +523,14 @@ def run_git_pull(ctx: Context, orig_argv: Optional[Sequence[str]], should_reexec
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entrypoint for the dotfiles manager.
+
+    Args:
+        argv: Optional argument list; defaults to ``sys.argv[1:]``.
+
+    Returns:
+        Process exit status code.
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
     lang = detect_lang(args.lang)

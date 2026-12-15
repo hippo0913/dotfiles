@@ -25,6 +25,8 @@ DCONF_MAP = (
 
 
 class GnomeModule(ModuleBase):
+    """Manage Linux GNOME desktop styling, Fcitx5 + Rime Ice, Qt5ct, and dconf."""
+
     id = "gnome"
     name = "GNOME 桌面美化"
     name_en = "GNOME Desktop"
@@ -42,6 +44,14 @@ class GnomeModule(ModuleBase):
         return True, ""
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify GTK3, Fontconfig, Fcitx5, Rime Ice patches, and Qt5ct files.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         gdir = ctx.configs / "desktop" / "gnome"
         issues: List[str] = []
         if not ctx.is_linked_to(ctx.env.xdg_config / "gtk-3.0" / "gtk.css", gdir / "gtk-3.0.css"):
@@ -156,6 +166,11 @@ class GnomeModule(ModuleBase):
             return copied > 0
 
     def apply(self, ctx: Context) -> None:
+        """Deploy desktop theme configs, Rime Ice assets, and curated D-Bus dconf.
+
+        Args:
+            ctx: Shared execution context.
+        """
         gdir = ctx.configs / "desktop" / "gnome"
 
         # 1. User-level style, font, Fcitx5 & Rime Ice configs (always safe, even over SSH)
@@ -234,6 +249,14 @@ class GnomeModule(ModuleBase):
                 ctx.warn(ctx.t(f"dconf load {dconf_path} failed: {exc}", f"dconf load {dconf_path} 失败: {exc}"))
 
     def snapshot(self, ctx: Context) -> List[str]:
+        """Export sanitized curated dconf subtrees and enabled GNOME extensions.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Repository-relative paths of updated snapshot files.
+        """
         if not ctx.env.is_linux or not ctx.env.has_desktop_session:
             return []
         gdir = ctx.configs / "desktop" / "gnome"

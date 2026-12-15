@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
+# Configure Google Chrome Classic Dark mode and system-aligned web fonts.
+#
+# Usage:
+#   apply-chrome-theme.sh [--restore]
+
 set -euo pipefail
 
 PREFS="${HOME}/.config/google-chrome/Default/Preferences"
 BACKUP="${HOME}/.local/share/desktop-theme-backup-20261203-121350/chrome-Preferences.bak"
 
+# Check whether the user's main Google Chrome profile is currently running.
+# Arguments:
+#   None
+# Returns:
+#   0 if the default Chrome profile is running, 1 otherwise.
 check_chrome_running() {
   # Only match user's default Chrome profile (ignore MCP isolated profile)
   if pgrep -af '/opt/google/chrome/chrome' | grep -v 'type=' | grep -qv 'chrome-mcp-profile'; then

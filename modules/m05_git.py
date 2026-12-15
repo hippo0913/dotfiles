@@ -13,6 +13,8 @@ GITCONFIG_LOCAL_STUB = """# Machine-local Git settings (NOT tracked by ~/dotfile
 
 
 class GitModule(ModuleBase):
+    """Manage ``~/.gitconfig``, ``delta`` theme symlink, and ``~/.gitconfig.local`` stub."""
+
     id = "git"
     name = "Git & Delta"
     name_en = "Git & Delta"
@@ -23,6 +25,14 @@ class GitModule(ModuleBase):
     description_en = "Git diff (delta Catppuccin Mocha + zdiff3) & ~/.gitconfig.local isolation"
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify Git config, delta theme symlink, and machine-local stub.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         src_dir = ctx.configs / "core" / "git"
         gc_ok = ctx.is_linked_to(ctx.env.home / ".gitconfig", src_dir / ".gitconfig")
         delta_ok = ctx.is_linked_to(
@@ -46,6 +56,11 @@ class GitModule(ModuleBase):
         return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def apply(self, ctx: Context) -> None:
+        """Symlink ``.gitconfig`` & delta theme and create ``.gitconfig.local`` if absent.
+
+        Args:
+            ctx: Shared execution context.
+        """
         src_dir = ctx.configs / "core" / "git"
         ctx.ensure_symlink(src_dir / ".gitconfig", ctx.env.home / ".gitconfig")
         ctx.ensure_symlink(

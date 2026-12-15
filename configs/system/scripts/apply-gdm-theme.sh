@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Build, apply, or restore a custom dark sunset GDM login screen theme.
+#
+# Usage:
+#   sudo apply-gdm-theme.sh [--apply|--restore|--test-build]
+
 set -euo pipefail
 
 SRC_GRESOURCE="/usr/share/gnome-shell/theme/Yaru/gnome-shell-theme.gresource"
@@ -8,6 +13,13 @@ WALLPAPER="${GDM_WALLPAPER:-$HOME/Pictures/Wallpapers/Sunset/twilight-island-sea
 USER_HOME="${SUDO_USER:+$(getent passwd "$SUDO_USER" | cut -d: -f6)}"
 USER_HOME="${USER_HOME:-$HOME}"
 
+# Extract Yaru gresource, inject dark sunset login CSS, and recompile gresource.
+# Globals:
+#   SRC_GRESOURCE, WALLPAPER
+# Arguments:
+#   $1 - Output .gresource file path.
+# Returns:
+#   0 on successful build, 1 if source gresource or wallpaper is missing.
 build_gresource() {
   local target_file="$1"
   local workdir
@@ -85,6 +97,11 @@ build_gresource() {
   echo "Built gresource OK: $target_file ($(stat -c%s "$target_file") bytes)"
 }
 
+# Compile and register the custom GDM theme via update-alternatives and dconf.
+# Globals:
+#   OUT_DIR, OUT_GRESOURCE, USER_HOME
+# Arguments:
+#   None
 apply_gdm() {
   if [[ $EUID -ne 0 ]]; then
     echo "Please run with sudo: sudo $0" >&2
@@ -136,6 +153,11 @@ EOF
   echo "To revert anytime: sudo $0 --restore"
 }
 
+# Remove the custom GDM alternative and dconf override, restoring Ubuntu Yaru.
+# Globals:
+#   OUT_GRESOURCE
+# Arguments:
+#   None
 restore_gdm() {
   if [[ $EUID -ne 0 ]]; then
     echo "Please run with sudo: sudo $0 --restore" >&2

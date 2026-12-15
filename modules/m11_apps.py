@@ -10,6 +10,8 @@ from core.base import Context, ModuleBase, dict_contains_subset, load_jsonc
 
 
 class AppsModule(ModuleBase):
+    """Manage Typora, Terminator, and gedit / GNOME Text Editor themes."""
+
     id = "apps"
     name = "桌面应用配置"
     name_en = "Desktop Apps"
@@ -72,6 +74,14 @@ class AppsModule(ModuleBase):
         return {"TERMINATOR_BG_TYPE": "solid", "TERMINATOR_BG_IMAGE": ""}
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Audit Typora, Terminator, and GtkSourceView theme files.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         apps_dir = ctx.configs / "desktop" / "apps"
         issues: List[str] = []
 
@@ -104,6 +114,11 @@ class AppsModule(ModuleBase):
         return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
     def apply(self, ctx: Context) -> None:
+        """Merge Typora settings, render Terminator config, and install editor themes.
+
+        Args:
+            ctx: Shared execution context.
+        """
         apps_dir = ctx.configs / "desktop" / "apps"
 
         # 1. Typora (JSONC merge + Catppuccin themes)

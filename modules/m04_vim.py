@@ -16,6 +16,8 @@ _PLUG_AS_RE = re.compile(r"['\"]as['\"]\s*:\s*['\"]([^'\"]+)['\"]")
 
 
 class VimModule(ModuleBase):
+    """Manage full Vim configuration, ``vim-plug`` plugins, and ``coc.nvim`` extensions."""
+
     id = "vim"
     name = "Vim & ClangFormat"
     name_en = "Vim & ClangFormat"
@@ -177,6 +179,19 @@ class VimModule(ModuleBase):
         return has_npm
 
     def _prompt_coc_mode(self, ctx: Context) -> Optional[str]:
+        """Prompt for per-host ``coc.nvim`` extension installation strategy.
+
+        Displays both the host-matched extension scope (``m``) and the full
+        10-extension scope (``a``), persisting ``"match"``, ``"all"``, or
+        ``"skip"`` into ``prefs.json``.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Selected mode (``"match"``, ``"all"``, ``"skip"``), or ``None``
+            when skipped once or unavailable.
+        """
         saved = ctx.get_pref(self.PREF_COC_EXT)
         if saved in ("match", "all", "skip"):
             return saved
@@ -262,6 +277,14 @@ class VimModule(ModuleBase):
     # --- Module lifecycle -------------------------------------------------
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify all managed Vim symlinks and ensure no legacy symlink parent dirs.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         src_dir = ctx.configs / "core" / "vim"
         missing: List[str] = []
         for src_rel, dst_rel in self.SYMLINKS:
@@ -445,6 +468,11 @@ class VimModule(ModuleBase):
             )
 
     def _install_coc_extensions(self, ctx: Context) -> None:
+        """Install selected ``coc.nvim`` extensions per language group via ``npm``.
+
+        Args:
+            ctx: Shared execution context.
+        """
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             return
         if not (ctx.env.home / ".vim" / "plugged" / "coc.nvim").is_dir():
@@ -552,6 +580,11 @@ class VimModule(ModuleBase):
                 )
 
     def apply(self, ctx: Context) -> None:
+        """Migrate legacy ``~/.vimplus`` dir symlinks, link configs, and install plugins.
+
+        Args:
+            ctx: Shared execution context.
+        """
         src_dir = ctx.configs / "core" / "vim"
         for src_rel, dst_rel in self.SYMLINKS:
             dst = ctx.env.home / dst_rel

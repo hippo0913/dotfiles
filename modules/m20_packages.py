@@ -11,6 +11,8 @@ from core.base import Context, ModuleBase
 
 
 class PackagesModule(ModuleBase):
+    """Manage opt-in curated APT packages and global ``pipx`` / ``npm`` tools."""
+
     id = "packages"
     name = "精简软件清单"
     name_en = "Curated Packages"
@@ -82,6 +84,14 @@ class PackagesModule(ModuleBase):
         return missing_pipx, missing_npm
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Check whether required APT packages are installed or skipped by host pref.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         if not ctx.env.is_ubuntu_or_debian:
             os_label = ctx.env.distro_id or ctx.env.os_name
             return True, ctx.t(
@@ -107,6 +117,11 @@ class PackagesModule(ModuleBase):
         )
 
     def prepare(self, ctx: Context) -> None:
+        """Prompt independently for missing APT packages and optional global tools.
+
+        Args:
+            ctx: Shared execution context.
+        """
         self._want_apt = False
         self._want_lang_tools = False
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
@@ -164,6 +179,11 @@ class PackagesModule(ModuleBase):
         return "; ".join(parts) if parts else None
 
     def apply(self, ctx: Context) -> None:
+        """Install approved APT packages and user-space global CLI tools.
+
+        Args:
+            ctx: Shared execution context.
+        """
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             ctx.log.skip(
                 ctx.t(
@@ -244,6 +264,14 @@ class PackagesModule(ModuleBase):
                 ctx.warn(ctx.t(f"npm install -g {pkg} failed: {exc}", f"npm install -g {pkg} 失败: {exc}"))
 
     def verify(self, ctx: Context) -> Tuple[bool, str]:
+        """Verify APT installation status without warning when intentionally skipped.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_verified, status_detail)``.
+        """
         if not self._want_apt:
             return True, ctx.t("APT package install skipped as configured", "已按配置跳过 APT 软件包安装")
         return self.check(ctx)

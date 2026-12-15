@@ -9,6 +9,8 @@ from core.base import Context, ModuleBase, dict_contains_subset, load_jsonc
 
 
 class IdeModule(ModuleBase):
+    """Manage VS Code & Cursor JSONC settings merges, keybindings, and extensions."""
+
     id = "ide"
     name = "VS Code & Cursor"
     name_en = "VS Code & Cursor"
@@ -40,6 +42,14 @@ class IdeModule(ModuleBase):
         return {line.strip().lower() for line in res.stdout.splitlines() if line.strip()}
 
     def check(self, ctx: Context) -> Tuple[bool, str]:
+        """Check whether VS Code and Cursor settings contain all baseline keys.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Tuple of ``(is_synced, status_detail)``.
+        """
         ide_dir = ctx.configs / "desktop" / "ide"
         issues: List[str] = []
         for name, _, base_file, _, _ in self.EDITORS:
@@ -60,6 +70,11 @@ class IdeModule(ModuleBase):
         return False, "; ".join(issues)
 
     def apply(self, ctx: Context) -> None:
+        """Deep-merge editor settings, copy keybindings, and install missing extensions.
+
+        Args:
+            ctx: Shared execution context.
+        """
         ide_dir = ctx.configs / "desktop" / "ide"
         skip_net = os.environ.get("DOTFILES_SKIP_NETWORK") == "1"
 
@@ -111,6 +126,14 @@ class IdeModule(ModuleBase):
                     )
 
     def snapshot(self, ctx: Context) -> List[str]:
+        """Export currently installed VS Code & Cursor extensions back to ``configs/``.
+
+        Args:
+            ctx: Shared execution context.
+
+        Returns:
+            Repository-relative paths of updated extension manifest files.
+        """
         ide_dir = ctx.configs / "desktop" / "ide"
         updated: List[str] = []
         for _, cli, _, _, ext_file in self.EDITORS:

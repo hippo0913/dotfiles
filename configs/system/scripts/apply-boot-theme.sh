@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Apply or restore the Tela Sunset GRUB theme and BGRT Plymouth boot splash.
+#
+# Usage:
+#   sudo apply-boot-theme.sh [--apply|--keep-plymouth|--restore]
+
 set -euo pipefail
 
 USER_HOME="${SUDO_USER:+$(getent passwd "$SUDO_USER" | cut -d: -f6)}"
@@ -8,6 +13,13 @@ DST_THEME_DIR="/boot/grub/themes/tela-sunset"
 BACKUP_DIR="/usr/local/share/boot-theme-backup"
 GRUB_CFG="/etc/default/grub"
 
+# Install the Tela Sunset GRUB theme and optionally switch Plymouth to BGRT.
+# Globals:
+#   SRC_THEME_DIR, DST_THEME_DIR, BACKUP_DIR, GRUB_CFG
+# Arguments:
+#   $1 - "true" to keep the existing Plymouth splash, "false" to switch to BGRT.
+# Outputs:
+#   Writes status and rollback instructions to STDOUT/STDERR.
 apply_boot() {
   local keep_plymouth="${1:-false}"
 
@@ -74,6 +86,13 @@ PY
   echo "To revert anytime: sudo $0 --restore"
 }
 
+# Restore the original /etc/default/grub and Plymouth alternative from backup.
+# Globals:
+#   BACKUP_DIR, GRUB_CFG, DST_THEME_DIR
+# Arguments:
+#   None
+# Outputs:
+#   Writes restoration status to STDOUT/STDERR.
 restore_boot() {
   if [[ $EUID -ne 0 ]]; then
     echo "Please run with sudo: sudo $0 --restore" >&2
