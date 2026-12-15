@@ -4,8 +4,9 @@ import json
 import os
 import pwd
 import shutil
+import subprocess
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from core.base import Context, ModuleBase
 
@@ -133,11 +134,79 @@ class ShellModule(ModuleBase):
                 )
             )
 
+    REQUIRED_UTF8_LOCALES = ("en_US.UTF-8", "zh_CN.UTF-8")
+
+    @staticmethod
+    def _available_locales() -> Optional[List[str]]:
+        override = os.environ.get("DOTFILES_AVAILABLE_LOCALES")
+        if override is not None:
+            return [ln.strip() for ln in override.splitlines() if ln.strip()]
+        if not shutil.which("locale"):
+            return None
+        try:
+            res = subprocess.run(["locale", "-a"], capture_output=True, text=True, timeout=5)
+            if res.returncode != 0:
+                return None
+            return [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+        except Exception:
+            return None
+
+    @staticmethod
+    def _norm_locale(name: str) -> str:
+        return name.strip().lower().replace("-", "").replace("_", "")
+
+    def _ensure_utf8_locales(self, ctx: Context) -> None:
+        if not ctx.env.is_ubuntu_or_debian:
+            return
+        avail = self._available_locales()
+        if avail is None:
+            return
+        avail_norm = {self._norm_locale(x) for x in avail}
+        missing = [loc for loc in self.REQUIRED_UTF8_LOCALES if self._norm_locale(loc) not in avail_norm]
+        if not missing:
+            ctx.log.skip(
+                ctx.t(
+                    f"UTF-8 locales already ready ({', '.join(self.REQUIRED_UTF8_LOCALES)})",
+                    f"UTF-8 语言环境已就绪 ({', '.join(self.REQUIRED_UTF8_LOCALES)})",
+                )
+            )
+            return
+
+        locale_gen = shutil.which("locale-gen")
+        if not locale_gen and Path("/usr/sbin/locale-gen").is_file():
+            locale_gen = "/usr/sbin/locale-gen"
+        if not locale_gen:
+            ctx.warn(
+                ctx.t(
+                    f"locale-gen not found; install 'locales' and run: sudo locale-gen {' '.join(missing)}",
+                    f"未找到 locale-gen，请先安装 locales 后执行: sudo locale-gen {' '.join(missing)}",
+                )
+            )
+            return
+
+        try:
+            res = ctx.run_cmd([locale_gen] + missing, sudo=True)
+            if res is not None:
+                ctx.log.ok(
+                    ctx.t(
+                        f"generated UTF-8 locale(s): {', '.join(missing)}",
+                        f"已生成 UTF-8 语言环境: {', '.join(missing)}",
+                    )
+                )
+        except Exception as exc:
+            ctx.warn(
+                ctx.t(
+                    f"Failed to generate locale(s) ({exc}); run: sudo locale-gen {' '.join(missing)}",
+                    f"生成语言环境失败 ({exc})，可手动执行: sudo locale-gen {' '.join(missing)}",
+                )
+            )
+
     def apply(self, ctx: Context) -> None:
         src_dir = ctx.configs / "core" / "shell"
         ctx.ensure_symlink(src_dir / ".zshrc", ctx.env.home / ".zshrc")
         ctx.ensure_symlink(src_dir / ".p10k.zsh", ctx.env.home / ".p10k.zsh")
         ctx.ensure_stub_file(ctx.env.home / ".zshrc.local", ZSHRC_LOCAL_STUB)
+        self._ensure_utf8_locales(ctx)
         self._ensure_default_zsh(ctx)
 
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":

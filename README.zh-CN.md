@@ -63,7 +63,10 @@ cd ~/dotfiles
 # 6. 单项同步（自动解析模块依赖，例如同步 Vim / Tmux / Git 到另一台机）
 ./run.py --only vim,tmux,git
 
-# 7. 部署可选系统底层脚本到 ~/bin（默认不执行，不静默修改 GRUB/GDM）
+# 7. 一键拉取最新仓库并自动同步（无头自动选 cli，桌面自动选 desktop；也可搭配 --profile/--only）
+./run.py --update
+
+# 8. 部署可选系统底层脚本到 ~/bin（默认不执行，不静默修改 GRUB/GDM）
 ./run.py --only system
 ```
 

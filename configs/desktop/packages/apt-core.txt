@@ -1,4 +1,5 @@
 # Core CLI & C++ / Git development packages (Ubuntu 22.04 / 24.04 compatible)
+locales
 git
 git-lfs
 zsh

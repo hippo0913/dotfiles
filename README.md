@@ -63,7 +63,10 @@ cd ~/dotfiles
 # 6. Sync specific modules only (dependencies resolved automatically)
 ./run.py --only vim,tmux,git
 
-# 7. Stage optional system helper scripts into ~/bin (opt-in; never mutates GRUB/GDM silently)
+# 7. Pull latest changes and re-apply (auto-selects cli on headless / desktop on GUI)
+./run.py --update
+
+# 8. Stage optional system helper scripts into ~/bin (opt-in; never mutates GRUB/GDM silently)
 ./run.py --only system
 ```
 

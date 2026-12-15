@@ -453,6 +453,116 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         self.assertEqual(r_idem.returncode, 0, r_idem.stderr + r_idem.stdout)
         self.assertEqual(len(call_log.read_text(encoding="utf-8").splitlines()), 1)
 
+    def test_shell_generates_missing_utf8_locales(self):
+        mock_bin = self.tmp / "mock_locale_bin"
+        mock_bin.mkdir()
+        call_log = self.tmp / "sudo_locale.log"
+
+        for name in ("locale-gen", "zsh", "chsh"):
+            p = mock_bin / name
+            p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+
+        mock_sudo = mock_bin / "sudo"
+        mock_sudo.write_text(
+            f"""#!/usr/bin/env python3
+import sys
+with open({str(call_log)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+""",
+            encoding="utf-8",
+        )
+        mock_sudo.chmod(0o755)
+
+        env = dict(self.base_env)
+        env["PATH"] = f"{mock_bin}:/usr/local/bin:/usr/bin:/bin"
+        env["DOTFILES_CURRENT_SHELL"] = "/usr/bin/zsh"
+        env["DOTFILES_AVAILABLE_LOCALES"] = "C\nC.utf8\nen_US.utf8\nPOSIX\n"
+
+        # 1. --no-sudo skips locale-gen cleanly
+        r_nosudo = run_cli(["--only", "shell", "--no-sudo", "--lang", "en"], env)
+        self.assertEqual(r_nosudo.returncode, 0, r_nosudo.stderr + r_nosudo.stdout)
+        self.assertFalse(call_log.exists())
+
+        # 2. Normal apply generates only missing zh_CN.UTF-8
+        r_apply = run_cli(["--only", "shell", "--lang", "en"], env)
+        self.assertEqual(r_apply.returncode, 0, r_apply.stderr + r_apply.stdout)
+        calls = call_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls, [f"{mock_bin / 'locale-gen'} zh_CN.UTF-8"])
+
+        # 3. Already present -> idempotent skip
+        env_ready = dict(env)
+        env_ready["DOTFILES_AVAILABLE_LOCALES"] = "C\nen_US.utf8\nzh_CN.utf8\n"
+        r_idem = run_cli(["--only", "shell", "--lang", "en"], env_ready)
+        self.assertEqual(r_idem.returncode, 0, r_idem.stderr + r_idem.stdout)
+        self.assertEqual(call_log.read_text(encoding="utf-8").splitlines(), [f"{mock_bin / 'locale-gen'} zh_CN.UTF-8"])
+
+    def test_update_flag_pulls_reexecs_and_guards_dirty_tree(self):
+        # Create an isolated bare origin + working clone in /tmp
+        seed = self.tmp / "seed_repo"
+        bare = self.tmp / "origin.git"
+        work = self.tmp / "work_clone"
+        shutil.copytree(REPO_ROOT, seed, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        git_env = dict(os.environ)
+        git_env.update({
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        })
+        subprocess.run(["git", "init", "-q", str(seed)], check=True, env=git_env)
+        subprocess.run(["git", "-C", str(seed), "add", "-A"], check=True, env=git_env)
+        subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True, env=git_env)
+        subprocess.run(["git", "clone", "-q", "--bare", str(seed), str(bare)], check=True, env=git_env)
+        subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True, env=git_env)
+
+        # Advance bare origin by 1 commit from seed
+        (seed / "UPDATE_MARKER.txt").write_text("v2\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(seed), "add", "UPDATE_MARKER.txt"], check=True, env=git_env)
+        subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "v2"], check=True, env=git_env)
+        subprocess.run(["git", "-C", str(seed), "push", "-q", str(bare), "HEAD"], check=True, env=git_env)
+
+        env = dict(self.base_env)
+        env["DOTFILES_CURRENT_SHELL"] = "/usr/bin/zsh"
+        env["DOTFILES_AVAILABLE_LOCALES"] = "C\nen_US.utf8\nzh_CN.utf8\n"
+
+        # 1. --update --dry-run does not pull or write
+        r_dry = subprocess.run(
+            [sys.executable, str(work / "run.py"), "--update", "--dry-run", "--no-sudo", "--lang", "en"],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=str(work),
+        )
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
+        self.assertFalse((work / "UPDATE_MARKER.txt").exists())
+
+        # 2. Dirty working tree must refuse --update
+        (work / "DIRTY.tmp").write_text("dirty\n", encoding="utf-8")
+        r_dirty = subprocess.run(
+            [sys.executable, str(work / "run.py"), "--update", "--no-sudo", "--lang", "en"],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=str(work),
+        )
+        self.assertNotEqual(r_dirty.returncode, 0)
+        (work / "DIRTY.tmp").unlink()
+
+        # 3. Clean --update pulls new commit, re-execs, and auto-selects cli on headless
+        r_upd = subprocess.run(
+            [sys.executable, str(work / "run.py"), "--update", "--no-sudo", "--lang", "en"],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=str(work),
+        )
+        self.assertEqual(r_upd.returncode, 0, r_upd.stderr + r_upd.stdout)
+        self.assertTrue((work / "UPDATE_MARKER.txt").is_file())
+        self.assertIn("auto-selected profile: cli", r_upd.stdout)
+        self.assertTrue((self.fake_home / ".zshrc").is_symlink())
+        self.assertTrue((self.fake_home / ".tmux.conf").is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()

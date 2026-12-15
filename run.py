@@ -7,6 +7,7 @@ Usage:
   ./run.py --profile desktop       # Core + IDE + desktop apps + GNOME + curated packages
   ./run.py --only vim,tmux,git     # Specific modules (dependencies resolved automatically)
   ./run.py --check                 # Read-only status audit against current environment
+  ./run.py --update                # git pull --ff-only and re-apply matching profile (cli/desktop)
   ./run.py --dry-run --profile cli # Preview every action with zero disk writes
   ./run.py --snapshot              # Export live IDE/GNOME lists & dconf into configs/ + secret scan
   ./run.py --scan-secrets          # Run static secret/IP/path hygiene scan on repo
@@ -17,6 +18,8 @@ import importlib
 import inspect
 import os
 import pkgutil
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set
@@ -291,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only", help="Comma-separated module IDs (e.g. shell,tmux,vim)")
     p.add_argument("--skip-deps", action="store_true", help="Do not auto-include module dependencies")
     p.add_argument("--with-system", action="store_true", help="Include privileged system/ modules")
+    p.add_argument("--update", action="store_true", help="git pull --ff-only and re-apply (auto-selects cli/desktop if no profile given)")
     p.add_argument("--check", action="store_true", help="Read-only status check")
     p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying anything")
     p.add_argument("--snapshot", action="store_true", help="Export live lists/dconf back to configs/")
@@ -302,6 +306,76 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="List all discovered modules")
     p.add_argument("-v", "--verbose", action="store_true", help="Verbose debug logging")
     return p
+
+
+def run_git_update(ctx: Context, orig_argv: Optional[Sequence[str]]) -> int:
+    """Fast-forward pull ~/dotfiles and re-exec if HEAD advanced so new code takes effect immediately."""
+    if os.environ.get("DOTFILES_UPDATED") == "1":
+        return 0
+    if not shutil.which("git"):
+        ctx.log.err(ctx.t("git not found; cannot run --update.", "未找到 git，无法执行 --update。"))
+        return 1
+    if not (REPO_ROOT / ".git").exists():
+        ctx.log.err(ctx.t(f"Not a git repository: {REPO_ROOT}", f"当前目录不是 git 仓库: {REPO_ROOT}"))
+        return 1
+
+    ctx.log.header(ctx.t("Updating Dotfiles Repository", "更新 Dotfiles 仓库"))
+    st = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+    )
+    if st.returncode != 0:
+        ctx.log.err(st.stderr.strip() or "git status failed")
+        return 1
+    if st.stdout.strip():
+        ctx.log.err(
+            ctx.t(
+                "Working tree has uncommitted changes; commit or stash them before running --update.",
+                "仓库存在未提交的本地修改，请先 commit 或 stash 后再执行 --update。",
+            )
+        )
+        return 1
+
+    if ctx.dry_run:
+        ctx.log.dry(f"git -C {REPO_ROOT} pull --ff-only")
+        return 0
+
+    old_head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    pull = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "pull", "--ff-only"],
+        capture_output=True,
+        text=True,
+    )
+    if pull.returncode != 0:
+        ctx.log.err(
+            ctx.t(
+                f"git pull --ff-only failed:\n{(pull.stderr or pull.stdout).strip()}",
+                f"git pull --ff-only 失败:\n{(pull.stderr or pull.stdout).strip()}",
+            )
+        )
+        return 1
+
+    new_head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    if new_head and new_head != old_head:
+        ctx.log.ok(ctx.t(f"Updated {old_head[:7]} -> {new_head[:7]}", f"已更新 {old_head[:7]} -> {new_head[:7]}"))
+        reexec_env = os.environ.copy()
+        reexec_env["DOTFILES_UPDATED"] = "1"
+        reexec_args = list(orig_argv) if orig_argv is not None else sys.argv[1:]
+        os.execve(sys.executable, [sys.executable, str(REPO_ROOT / "run.py")] + reexec_args, reexec_env)
+    else:
+        ctx.log.skip(ctx.t(f"Repository already up to date ({old_head[:7]})", f"仓库已是最新版本 ({old_head[:7]})"))
+    return 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -351,6 +425,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         log.ok(ctx.t("Secret & hardcoded-path scan passed (0 issues).", "仓库脱敏扫描通过（0 风险）。"))
         return 0
 
+    if args.update:
+        rc = run_git_update(ctx, argv)
+        if rc != 0:
+            return rc
+
     all_modules = discover_modules()
 
     if args.list:
@@ -363,6 +442,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         selected = resolve_selection(all_modules, req, include_deps=not args.skip_deps)
     elif args.profile:
         cats = set(PROFILES[args.profile])
+        if args.with_system:
+            cats.add("system")
+        req = [m.id for m in all_modules if m.category in cats]
+        selected = resolve_selection(all_modules, req, include_deps=not args.skip_deps)
+    elif args.update and not (args.check or args.snapshot):
+        is_desktop = env.has_desktop_session or (
+            bool(env.gnome_major) and os.environ.get("DOTFILES_SIMULATE_DESKTOP") != "0"
+        )
+        auto_prof = "desktop" if is_desktop else "cli"
+        log.info(
+            ctx.t(
+                f"--update auto-selected profile: {auto_prof}",
+                f"--update 自动选择同步方案: {auto_prof}",
+            )
+        )
+        cats = set(PROFILES[auto_prof])
         if args.with_system:
             cats.add("system")
         req = [m.id for m in all_modules if m.category in cats]
