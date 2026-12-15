@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -186,20 +187,35 @@ class VimModule(ModuleBase):
                 f"正在通过 :PlugInstall 安装 {len(missing)} 个 Vim 插件...",
             )
         )
-        cmd = [
-            vim_bin,
-            "-X",
-            "-T",
-            "dumb",
-            "--not-a-term",
-            "-N",
-            "-u",
-            str(ctx.env.home / ".vimrc"),
-            "+PlugInstall --sync",
-            "+qall",
-        ]
+        interactive_tty = sys.stdin.isatty() and sys.stdout.isatty()
+        if interactive_tty:
+            cmd = [
+                vim_bin,
+                "-X",
+                "-N",
+                "-u",
+                str(ctx.env.home / ".vimrc"),
+                "+PlugInstall --sync",
+                "+qall",
+            ]
+        else:
+            cmd = [
+                vim_bin,
+                "-X",
+                "-T",
+                "dumb",
+                "--not-a-term",
+                "-N",
+                "-u",
+                str(ctx.env.home / ".vimrc"),
+                "+PlugInstall --sync",
+                "+qall",
+            ]
         try:
-            res = ctx.run_cmd(cmd, check=False, input_text="")
+            if interactive_tty:
+                res = ctx.run_cmd(cmd, check=False)
+            else:
+                res = ctx.run_cmd(cmd, check=False, input_text="", capture=True)
             rc = res.returncode if res is not None else 0
         except Exception as exc:
             ctx.warn(
