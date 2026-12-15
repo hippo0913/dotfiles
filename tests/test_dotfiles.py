@@ -408,6 +408,51 @@ if sys.argv[1] == "dump" and sys.argv[2] == "/org/gnome/gedit/":
         self.assertEqual(r_zh_check.returncode, 0)
         self.assertIn("只读状态体检", r_zh_check.stdout)
 
+    def test_shell_switches_default_login_shell_to_zsh(self):
+        mock_bin = self.tmp / "mock_shell_bin"
+        mock_bin.mkdir()
+        call_log = self.tmp / "sudo_chsh.log"
+
+        for name in ("zsh", "chsh"):
+            p = mock_bin / name
+            p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            p.chmod(0o755)
+
+        mock_sudo = mock_bin / "sudo"
+        mock_sudo.write_text(
+            f"""#!/usr/bin/env python3
+import sys
+with open({str(call_log)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+""",
+            encoding="utf-8",
+        )
+        mock_sudo.chmod(0o755)
+
+        env = dict(self.base_env)
+        env["PATH"] = f"{mock_bin}:/usr/local/bin:/usr/bin:/bin"
+        env["DOTFILES_CURRENT_SHELL"] = "/bin/bash"
+
+        # 1. --no-sudo skips chsh gracefully
+        r_nosudo = run_cli(["--only", "shell", "--no-sudo", "--lang", "en"], env)
+        self.assertEqual(r_nosudo.returncode, 0, r_nosudo.stderr + r_nosudo.stdout)
+        self.assertFalse(call_log.exists())
+
+        # 2. Normal apply switches default login shell via sudo chsh
+        r_apply = run_cli(["--only", "shell", "--lang", "en"], env)
+        self.assertEqual(r_apply.returncode, 0, r_apply.stderr + r_apply.stdout)
+        calls = call_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].startswith("chsh -s "), calls[0])
+        self.assertIn("exec zsh", r_apply.stdout)
+
+        # 3. Already zsh -> idempotent skip (no extra chsh call)
+        env_zsh = dict(env)
+        env_zsh["DOTFILES_CURRENT_SHELL"] = "/usr/bin/zsh"
+        r_idem = run_cli(["--only", "shell", "--lang", "en"], env_zsh)
+        self.assertEqual(r_idem.returncode, 0, r_idem.stderr + r_idem.stdout)
+        self.assertEqual(len(call_log.read_text(encoding="utf-8").splitlines()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

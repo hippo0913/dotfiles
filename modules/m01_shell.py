@@ -2,8 +2,10 @@
 
 import json
 import os
+import pwd
 import shutil
-from typing import Tuple
+from pathlib import Path
+from typing import Optional, Tuple
 
 from core.base import Context, ModuleBase
 
@@ -42,11 +44,101 @@ class ShellModule(ModuleBase):
         items = ", ".join(missing)
         return False, ctx.t(f"Pending: {items}", f"待同步: {items}")
 
+    @staticmethod
+    def _current_login_shell() -> str:
+        override = os.environ.get("DOTFILES_CURRENT_SHELL")
+        if override is not None:
+            return override.strip()
+        try:
+            return pwd.getpwuid(os.getuid()).pw_shell or ""
+        except Exception:
+            return os.environ.get("SHELL", "")
+
+    @staticmethod
+    def _current_username() -> str:
+        try:
+            return pwd.getpwuid(os.getuid()).pw_name
+        except Exception:
+            return os.environ.get("USER", "")
+
+    @staticmethod
+    def _resolve_zsh_path() -> Optional[str]:
+        zsh_bin = shutil.which("zsh")
+        if not zsh_bin:
+            return None
+        shells_file = Path("/etc/shells")
+        if shells_file.is_file():
+            try:
+                registered = [
+                    ln.strip()
+                    for ln in shells_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    if ln.strip() and not ln.strip().startswith("#")
+                ]
+                if zsh_bin in registered:
+                    return zsh_bin
+                real_zsh = os.path.realpath(zsh_bin)
+                for candidate in registered:
+                    if Path(candidate).name == "zsh" and os.path.realpath(candidate) == real_zsh:
+                        return candidate
+            except OSError:
+                pass
+        return zsh_bin
+
+    def _ensure_default_zsh(self, ctx: Context) -> None:
+        zsh_path = self._resolve_zsh_path()
+        if not zsh_path:
+            ctx.log.info(
+                ctx.t(
+                    "zsh not installed yet; skipping default login shell switch",
+                    "尚未安装 zsh，跳过默认登录 Shell 切换",
+                )
+            )
+            return
+
+        current_shell = self._current_login_shell()
+        if current_shell and Path(current_shell).name == "zsh":
+            ctx.log.skip(
+                ctx.t(
+                    f"default login shell already zsh ({current_shell})",
+                    f"默认登录 Shell 已是 zsh ({current_shell})",
+                )
+            )
+            return
+
+        if not shutil.which("chsh"):
+            ctx.warn(
+                ctx.t(
+                    f"chsh not found; switch manually to {zsh_path}",
+                    f"未找到 chsh，请手动将默认 Shell 切换为 {zsh_path}",
+                )
+            )
+            return
+
+        username = self._current_username()
+        cmd = ["chsh", "-s", zsh_path] + ([username] if username else [])
+        try:
+            res = ctx.run_cmd(cmd, sudo=True)
+            if res is not None:
+                ctx.log.ok(
+                    ctx.t(
+                        f"default login shell switched to {zsh_path} (run 'exec zsh' or re-login for current session)",
+                        f"默认登录 Shell 已切换为 {zsh_path}（当前会话请执行 exec zsh 或重新登录生效）",
+                    )
+                )
+        except Exception as exc:
+            ctx.warn(
+                ctx.t(
+                    f"Failed to switch default shell via chsh ({exc}); run: sudo chsh -s {zsh_path} {username}",
+                    f"自动切换默认 Shell 失败 ({exc})，可手动执行: sudo chsh -s {zsh_path} {username}",
+                )
+            )
+
     def apply(self, ctx: Context) -> None:
         src_dir = ctx.configs / "core" / "shell"
         ctx.ensure_symlink(src_dir / ".zshrc", ctx.env.home / ".zshrc")
         ctx.ensure_symlink(src_dir / ".p10k.zsh", ctx.env.home / ".p10k.zsh")
         ctx.ensure_stub_file(ctx.env.home / ".zshrc.local", ZSHRC_LOCAL_STUB)
+        self._ensure_default_zsh(ctx)
 
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             ctx.log.skip(
