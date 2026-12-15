@@ -595,7 +595,7 @@ class Context:
         suffix = " [Y/n]: " if default else " [y/N]: "
         try:
             ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}{suffix}").strip().lower()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             print()
             return False
         if not ans:
@@ -621,7 +621,7 @@ class Context:
         )
         try:
             ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}\n         {choices}").strip().lower()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             print()
             return False
         if ans in ("y", "yes"):

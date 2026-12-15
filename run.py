@@ -524,4 +524,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print()
+        print(
+            colorize(
+                tr(detect_lang(), "Aborted by user (Ctrl+C).", "已由用户中断 (Ctrl+C)。"),
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+        sys.exit(130)

@@ -790,6 +790,36 @@ for name in {expected_plugins!r}:
         self.assertEqual(r_chk.returncode, 0, r_chk.stderr + r_chk.stdout)
         self.assertIn("skipped by host preference", r_chk.stdout)
 
+    def test_keyboard_interrupt_propagates_from_prompts(self) -> None:
+        """Ctrl+C in confirm() / prompt_feature_pref() must abort instead of returning False."""
+        from unittest import mock
+
+        sys.path.insert(0, str(REPO_ROOT))
+        from core.base import Context, EnvInfo, Logger
+
+        with mock.patch.dict(
+            os.environ,
+            {"HOME": self.base_env["HOME"], "XDG_CONFIG_HOME": self.base_env["XDG_CONFIG_HOME"]},
+        ):
+            env = EnvInfo()
+        ctx = Context(
+            env=env,
+            log=Logger(verbose=False),
+            dry_run=False,
+            assume_yes=False,
+            repo_root=REPO_ROOT,
+            lang="en",
+        )
+        with mock.patch.object(Context, "is_interactive", return_value=True):
+            with mock.patch("builtins.input", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    ctx.confirm("Proceed?")
+                with self.assertRaises(KeyboardInterrupt):
+                    ctx.prompt_feature_pref("toolchains.rust", "Install Rust?")
+            with mock.patch("builtins.input", side_effect=EOFError):
+                self.assertFalse(ctx.confirm("Proceed?"))
+                self.assertFalse(ctx.prompt_feature_pref("toolchains.rust", "Install Rust?"))
+
 
 if __name__ == "__main__":
     unittest.main()
