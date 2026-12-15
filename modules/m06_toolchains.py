@@ -67,9 +67,17 @@ class ToolchainsModule(ModuleBase):
         return shutil.which(name)
 
     def _has_rust(self, ctx: Context) -> bool:
-        cargo = self._find_bin("cargo", (ctx.env.home / ".cargo" / "bin" / "cargo",))
-        rustc = self._find_bin("rustc", (ctx.env.home / ".cargo" / "bin" / "rustc",))
-        return bool(cargo and rustc)
+        cargo_bin = ctx.env.home / ".cargo" / "bin"
+        cargo = self._find_bin("cargo", (cargo_bin / "cargo",))
+        rustc = self._find_bin("rustc", (cargo_bin / "rustc",))
+        if not (cargo and rustc):
+            return False
+        # Guard against an interrupted rustup install (proxy symlinks exist, but no toolchain downloaded yet)
+        if (cargo_bin / "rustup").is_file() and Path(rustc).parent == cargo_bin:
+            toolchains_dir = ctx.env.home / ".rustup" / "toolchains"
+            if not toolchains_dir.is_dir() or not any(toolchains_dir.iterdir()):
+                return False
+        return True
 
     def _has_go(self, ctx: Context) -> bool:
         go_bin = self._find_bin(

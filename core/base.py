@@ -838,15 +838,18 @@ class Context:
                         last_draw = now
                         elapsed = max(now - start, 0.001)
                         speed_mb = (downloaded / (1024 * 1024)) / elapsed
-                        dl_mb = downloaded / (1024 * 1024)
                         if total > 0:
                             pct = min(100, int(downloaded * 100 / total))
-                            tot_mb = total / (1024 * 1024)
                             filled = int(pct / 5)
                             bar = "=" * filled + ("-" * (20 - filled))
-                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} [{bar}] {pct:3d}% ({dl_mb:.1f}/{tot_mb:.1f} MB) {speed_mb:.1f} MB/s"
+                            if total < 1024 * 1024:
+                                size_str = f"{downloaded / 1024:.0f}/{total / 1024:.0f} KB"
+                            else:
+                                size_str = f"{downloaded / (1024 * 1024):.1f}/{total / (1024 * 1024):.1f} MB"
+                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} [{bar}] {pct:3d}% ({size_str}) {speed_mb:.1f} MB/s"
                         else:
-                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} {dl_mb:.1f} MB ({speed_mb:.1f} MB/s)"
+                            size_str = f"{downloaded / 1024:.0f} KB" if downloaded < 1024 * 1024 else f"{downloaded / (1024 * 1024):.1f} MB"
+                            line = f"\r  {colorize('[DL]', Colors.CYAN)}   {name} {size_str} ({speed_mb:.1f} MB/s)"
                         sys.stdout.write(line + "\033[K")
                         sys.stdout.flush()
             if show_progress and downloaded > 0:
