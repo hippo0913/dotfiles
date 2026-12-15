@@ -540,9 +540,21 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         env["DOTFILES_CURRENT_SHELL"] = "/usr/bin/zsh"
         env["DOTFILES_AVAILABLE_LOCALES"] = "C\nen_US.utf8\nzh_CN.utf8\n"
 
-        # 1. --update --dry-run does not pull or write
-        r_dry = subprocess.run(
+        # 1. --update alone must NEVER run git pull (strictly local apply)
+        r_local = subprocess.run(
             [sys.executable, str(work / "run.py"), "--update", "--dry-run", "--no-sudo", "--lang", "en"],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=str(work),
+        )
+        self.assertEqual(r_local.returncode, 0, r_local.stderr + r_local.stdout)
+        self.assertFalse((work / "UPDATE_MARKER.txt").exists())
+        self.assertNotIn("git -C", r_local.stdout)
+
+        # 2. --pull --dry-run previews git pull without pulling or writing
+        r_dry = subprocess.run(
+            [sys.executable, str(work / "run.py"), "--pull", "--dry-run", "--no-sudo", "--lang", "en"],
             env=env,
             capture_output=True,
             text=True,
@@ -550,11 +562,12 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         )
         self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
         self.assertFalse((work / "UPDATE_MARKER.txt").exists())
+        self.assertIn("pull --ff-only", r_dry.stdout)
 
-        # 2. Dirty working tree must refuse --update
+        # 3. Dirty working tree must refuse --pull
         (work / "DIRTY.tmp").write_text("dirty\n", encoding="utf-8")
         r_dirty = subprocess.run(
-            [sys.executable, str(work / "run.py"), "--update", "--no-sudo", "--lang", "en"],
+            [sys.executable, str(work / "run.py"), "--pull", "--no-sudo", "--lang", "en"],
             env=env,
             capture_output=True,
             text=True,
@@ -563,9 +576,9 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         self.assertNotEqual(r_dirty.returncode, 0)
         (work / "DIRTY.tmp").unlink()
 
-        # 3. Clean --update pulls new commit, re-execs, and auto-selects cli on headless
+        # 4. Clean --pull --update pulls new commit, prints commit summary, re-execs, and auto-selects cli
         r_upd = subprocess.run(
-            [sys.executable, str(work / "run.py"), "--update", "--no-sudo", "--lang", "en"],
+            [sys.executable, str(work / "run.py"), "--pull", "--update", "--no-sudo", "--lang", "en"],
             env=env,
             capture_output=True,
             text=True,
@@ -573,6 +586,7 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         )
         self.assertEqual(r_upd.returncode, 0, r_upd.stderr + r_upd.stdout)
         self.assertTrue((work / "UPDATE_MARKER.txt").is_file())
+        self.assertIn("v2", r_upd.stdout)
         self.assertIn("auto-selected profile: cli", r_upd.stdout)
         self.assertTrue((self.fake_home / ".zshrc").is_symlink())
         self.assertTrue((self.fake_home / ".tmux.conf").is_symlink())

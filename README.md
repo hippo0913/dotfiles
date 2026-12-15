@@ -63,8 +63,11 @@ cd ~/dotfiles
 # 6. Sync specific modules only (dependencies resolved automatically)
 ./run.py --only vim,tmux,git
 
-# 7. Pull latest changes and re-apply (auto-selects cli on headless / desktop on GUI)
+# 7. Re-apply from current local repo (auto-selects cli on headless / desktop on GUI; never runs git pull)
 ./run.py --update
+
+# 7b. Explicitly fast-forward pull this repo first, then re-apply
+./run.py --pull --update
 
 # 8. Re-prompt saved per-machine preferences (e.g. Vim :PlugInstall); pass -y to auto-confirm
 ./run.py --only vim --reconfigure

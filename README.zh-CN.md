@@ -63,8 +63,11 @@ cd ~/dotfiles
 # 6. 单项同步（自动解析模块依赖，例如同步 Vim / Tmux / Git 到另一台机）
 ./run.py --only vim,tmux,git
 
-# 7. 一键拉取最新仓库并自动同步（无头自动选 cli，桌面自动选 desktop；也可搭配 --profile/--only）
+# 7. 按当前本地仓库重新同步配置（无头自动选 cli，桌面自动选 desktop；绝不自动 git pull）
 ./run.py --update
+
+# 7b. 如需同时拉取最新仓库再同步，显式加上 --pull
+./run.py --pull --update
 
 # 8. 重新选择已保存的本机偏好（如是否安装 Vim 插件，存 ~/.config/dotfiles/prefs.json）；-y 免确认
 ./run.py --only vim --reconfigure
