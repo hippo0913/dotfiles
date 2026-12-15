@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from core.base import Context, ModuleBase
+from core.base import Context, ModuleBase, safe_extract_tar
 
 
 class ToolchainsModule(ModuleBase):
@@ -209,18 +209,33 @@ class ToolchainsModule(ModuleBase):
         if ctx.dry_run:
             ctx.log.dry("install rustup -> ~/.cargo/bin (with rust-analyzer, --no-modify-path)")
             return
-        with tempfile.TemporaryDirectory() as tmp:
-            installer = Path(tmp) / "rustup-init.sh"
-            ctx.log.info(ctx.t("[1/2] Downloading rustup installer ...", "[1/2] 正在下载 rustup 安装脚本..."))
-            ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60, label="rustup-init.sh")
-            ctx.log.info(ctx.t("[2/2] Running rustup (rustc, cargo, rust-analyzer) ...", "[2/2] 正在安装 Rust 工具链（rustc、cargo、rust-analyzer）..."))
-            ctx.run_cmd(
-                ["sh", str(installer), "-y", "--no-modify-path", "--component", "rust-analyzer"],
-                env_extra={
-                    "CARGO_HOME": str(ctx.env.home / ".cargo"),
-                    "RUSTUP_HOME": str(ctx.env.home / ".rustup"),
-                },
+        cargo_home = ctx.env.home / ".cargo"
+        rustup_home = ctx.env.home / ".rustup"
+        rust_env = {
+            "CARGO_HOME": str(cargo_home),
+            "RUSTUP_HOME": str(rustup_home),
+            "PATH": f"{cargo_home / 'bin'}:{os.environ.get('PATH', '')}",
+        }
+        existing_rustup = cargo_home / "bin" / "rustup"
+        if existing_rustup.is_file() and os.access(existing_rustup, os.X_OK):
+            ctx.log.info(
+                ctx.t(
+                    "Detected existing rustup; installing stable toolchain & rust-analyzer ...",
+                    "检测到已有 rustup，正在补装 stable 工具链与 rust-analyzer...",
+                )
             )
+            ctx.run_cmd([str(existing_rustup), "toolchain", "install", "stable", "--component", "rust-analyzer"], env_extra=rust_env)
+            ctx.run_cmd([str(existing_rustup), "default", "stable"], env_extra=rust_env)
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                installer = Path(tmp) / "rustup-init.sh"
+                ctx.log.info(ctx.t("[1/2] Downloading rustup installer ...", "[1/2] 正在下载 rustup 安装脚本..."))
+                ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60, label="rustup-init.sh")
+                ctx.log.info(ctx.t("[2/2] Running rustup (rustc, cargo, rust-analyzer) ...", "[2/2] 正在安装 Rust 工具链（rustc、cargo、rust-analyzer）..."))
+                ctx.run_cmd(
+                    ["sh", str(installer), "-y", "--no-modify-path", "--default-toolchain", "stable", "--component", "rust-analyzer"],
+                    env_extra=rust_env,
+                )
         ctx.log.ok(ctx.t("Installed Rust toolchain into ~/.cargo/bin", "已安装 Rust 工具链到 ~/.cargo/bin"))
 
     def _install_go(self, ctx: Context) -> None:
@@ -267,7 +282,7 @@ class ToolchainsModule(ModuleBase):
             extract_dir = Path(tmp) / "extract"
             extract_dir.mkdir(parents=True, exist_ok=True)
             with tarfile.open(archive, "r:*") as tf:
-                tf.extractall(extract_dir)
+                safe_extract_tar(tf, extract_dir)
             extracted_go = extract_dir / "go"
             if not (extracted_go / "bin" / "go").is_file():
                 raise RuntimeError(f"Unexpected Go tarball layout: {filename}")
@@ -342,7 +357,7 @@ class ToolchainsModule(ModuleBase):
             extract_dir = Path(tmp) / "extract"
             extract_dir.mkdir(parents=True, exist_ok=True)
             with tarfile.open(archive, "r:gz") as tf:
-                tf.extractall(extract_dir)
+                safe_extract_tar(tf, extract_dir)
             extracted = extract_dir / stem
             if not (extracted / "bin" / "node").is_file():
                 raise RuntimeError(f"Unexpected Node tarball layout: {filename}")

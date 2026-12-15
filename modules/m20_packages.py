@@ -240,3 +240,8 @@ class PackagesModule(ModuleBase):
                 ctx.run_cmd(["npm", "install", "-g", "--prefix", str(npm_prefix), pkg])
             except Exception as exc:
                 ctx.warn(ctx.t(f"npm install -g {pkg} failed: {exc}", f"npm install -g {pkg} 失败: {exc}"))
+
+    def verify(self, ctx: Context) -> Tuple[bool, str]:
+        if not self._want_apt:
+            return True, ctx.t("APT package install skipped as configured", "已按配置跳过 APT 软件包安装")
+        return self.check(ctx)

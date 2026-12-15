@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import List, Tuple
 
-from core.base import Context, ModuleBase
+from core.base import Context, ModuleBase, safe_extract_tar
 
 
 class CliModule(ModuleBase):
@@ -56,7 +56,7 @@ class CliModule(ModuleBase):
     def _install_from_tarball(self, tar_path: Path, binary: str, dest: Path) -> bool:
         with tempfile.TemporaryDirectory() as tmp:
             with tarfile.open(tar_path, "r:*") as tf:
-                tf.extractall(tmp)
+                safe_extract_tar(tf, Path(tmp))
             for p in Path(tmp).rglob(binary):
                 if p.is_file():
                     dest.parent.mkdir(parents=True, exist_ok=True)

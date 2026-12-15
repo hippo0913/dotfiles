@@ -916,6 +916,111 @@ for name in {expected_plugins!r}:
         self.assertTrue((ext_dir / "node_modules" / "coc-pyright").is_dir())
         self.assertEqual(len(npm_log.read_text(encoding="utf-8").splitlines()), 5)
 
+    def test_safe_extract_tar_blocks_traversal_and_escaping_symlink(self) -> None:
+        import io
+        from core.base import safe_extract_tar
+
+        good_tar = self.tmp / "good.tar.gz"
+        with tarfile.open(good_tar, "w:gz") as tf:
+            info = tarfile.TarInfo("dir/hello.txt")
+            payload = b"hello\n"
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        good_dest = self.tmp / "good_out"
+        with tarfile.open(good_tar, "r:gz") as tf:
+            safe_extract_tar(tf, good_dest)
+        self.assertEqual((good_dest / "dir" / "hello.txt").read_bytes(), payload)
+
+        bad_tar = self.tmp / "bad.tar"
+        with tarfile.open(bad_tar, "w") as tf:
+            info = tarfile.TarInfo("../escape.txt")
+            payload = b"pwn"
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        with tarfile.open(bad_tar, "r") as tf:
+            with self.assertRaises(ValueError):
+                safe_extract_tar(tf, self.tmp / "bad_out")
+
+        sym_tar = self.tmp / "sym.tar"
+        with tarfile.open(sym_tar, "w") as tf:
+            info = tarfile.TarInfo("link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "../../etc/passwd"
+            tf.addfile(info)
+        with tarfile.open(sym_tar, "r") as tf:
+            with self.assertRaises(ValueError):
+                safe_extract_tar(tf, self.tmp / "sym_out")
+
+    def test_reconfigure_session_prefs_symlink_loop_and_backup_collision(self) -> None:
+        from unittest import mock
+        from core.base import BackupManager, Context, EnvInfo, Logger
+
+        with mock.patch.dict(os.environ, self.base_env):
+            env = EnvInfo()
+        ctx = Context(env=env, log=Logger(), repo_root=REPO_ROOT, reconfigure=True)
+
+        prefs_file = env.xdg_config / "dotfiles" / "prefs.json"
+        prefs_file.parent.mkdir(parents=True, exist_ok=True)
+        prefs_file.write_text('{"toolchains.rust": true}\n', encoding="utf-8")
+        self.assertIsNone(ctx.get_pref("toolchains.rust"))
+
+        ctx.set_pref("toolchains.rust", False)
+        self.assertEqual(ctx.get_pref("toolchains.rust"), False)
+
+        loop_a = self.fake_home / "loop_a"
+        loop_b = self.fake_home / "loop_b"
+        os.symlink(loop_b, loop_a)
+        os.symlink(loop_a, loop_b)
+        self.assertFalse(ctx.is_linked_to(loop_a, self.fake_home / "real"))
+
+        f1 = self.fake_home / "file1.txt"
+        f2 = self.fake_home / "file2.txt"
+        f1.write_text("one", encoding="utf-8")
+        f2.write_text("two", encoding="utf-8")
+        bm1 = BackupManager(env, dry_run=False, log=Logger())
+        bm2 = BackupManager(env, dry_run=False, log=Logger())
+        bm2.root = bm1.root
+        bm1.backup(f1)
+        rs1 = bm1.write_restore_script()
+        bm2.backup(f2)
+        rs2 = bm2.write_restore_script()
+        self.assertIsNotNone(rs1)
+        self.assertIsNotNone(rs2)
+        self.assertNotEqual(rs1, rs2)
+        self.assertTrue(rs1.is_file() and rs2.is_file())
+
+    def test_headless_check_auto_selects_cli_and_interrupted_rustup_guard(self) -> None:
+        empty_bin = self.tmp / "rust_guard_bin"
+        empty_bin.mkdir()
+        env = dict(self.base_env)
+        env["PATH"] = str(empty_bin)
+
+        r_headless = run_cli(["--check", "--lang", "en"], env)
+        self.assertEqual(r_headless.returncode, 0, r_headless.stderr + r_headless.stdout)
+        self.assertNotIn("VS Code & Cursor", r_headless.stdout)
+        self.assertNotIn("GNOME Desktop", r_headless.stdout)
+
+        r_desktop = run_cli(["--profile", "desktop", "--check", "--lang", "en"], env)
+        self.assertEqual(r_desktop.returncode, 0, r_desktop.stderr + r_desktop.stdout)
+        self.assertIn("VS Code & Cursor", r_desktop.stdout)
+
+        cargo_bin = self.fake_home / ".cargo" / "bin"
+        cargo_bin.mkdir(parents=True)
+        rustup = cargo_bin / "rustup"
+        rustup.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        rustup.chmod(0o755)
+        os.symlink("rustup", cargo_bin / "rustc")
+        os.symlink("rustup", cargo_bin / "cargo")
+
+        r_partial = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
+        self.assertEqual(r_partial.returncode, 0, r_partial.stderr + r_partial.stdout)
+        self.assertIn("optional: rust", r_partial.stdout)
+
+        (self.fake_home / ".rustup" / "toolchains" / "stable-x86_64-unknown-linux-gnu").mkdir(parents=True)
+        r_ready = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
+        self.assertEqual(r_ready.returncode, 0, r_ready.stderr + r_ready.stdout)
+        self.assertIn("installed: rust", r_ready.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

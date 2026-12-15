@@ -73,6 +73,13 @@ def discover_modules() -> List[ModuleBase]:
     return found
 
 
+def is_desktop_host(env: EnvInfo) -> bool:
+    """Return True when running on a Linux/macOS desktop workstation rather than a headless server."""
+    return env.has_desktop_session or (
+        bool(env.gnome_major) and os.environ.get("DOTFILES_SIMULATE_DESKTOP") != "0"
+    )
+
+
 def resolve_selection(
     all_modules: Sequence[ModuleBase],
     requested_ids: Sequence[str],
@@ -498,10 +505,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         req = [m.id for m in all_modules if m.category in cats]
         selected = resolve_selection(all_modules, req, include_deps=not args.skip_deps)
     elif args.update and not (args.check or args.snapshot):
-        is_desktop = env.has_desktop_session or (
-            bool(env.gnome_major) and os.environ.get("DOTFILES_SIMULATE_DESKTOP") != "0"
-        )
-        auto_prof = "desktop" if is_desktop else "cli"
+        auto_prof = "desktop" if is_desktop_host(env) else "cli"
         log.info(
             ctx.t(
                 f"--update auto-selected profile: {auto_prof}",
@@ -513,7 +517,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cats.add("system")
         req = [m.id for m in all_modules if m.category in cats]
         selected = resolve_selection(all_modules, req, include_deps=not args.skip_deps)
-    elif args.check or args.snapshot:
+    elif args.check:
+        auto_prof = "desktop" if is_desktop_host(env) else "cli"
+        cats = set(PROFILES[auto_prof])
+        if args.with_system:
+            cats.add("system")
+        selected = [m for m in all_modules if m.category in cats]
+    elif args.snapshot:
         cats = {"core", "desktop", "packages"}
         if args.with_system:
             cats.add("system")
@@ -526,7 +536,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not choice:
             return 0
         if choice == ["__CHECK__"]:
-            return run_check([m for m in all_modules if m.category != "system"], ctx)
+            auto_prof = "desktop" if is_desktop_host(env) else "cli"
+            cats = set(PROFILES[auto_prof])
+            return run_check([m for m in all_modules if m.category in cats], ctx)
         if choice == ["__SNAPSHOT__"]:
             return run_snapshot(all_modules, ctx)
         selected = resolve_selection(all_modules, choice, include_deps=not args.skip_deps)

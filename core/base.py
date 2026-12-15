@@ -365,6 +365,25 @@ def dict_contains_subset(target: Dict[str, Any], subset: Dict[str, Any]) -> bool
 # Secret & private-info static scanner
 # ---------------------------------------------------------------------------
 
+def safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
+    """Safely extract tar archive into dest, blocking Zip-Slip path traversal and escaping links."""
+    dest_resolved = dest.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    for member in tf.getmembers():
+        member_path = (dest_resolved / member.name).resolve()
+        if member_path != dest_resolved and dest_resolved not in member_path.parents:
+            raise ValueError(f"Unsafe tar member path outside target directory: {member.name}")
+        if member.issym() or member.islnk():
+            link_base = member_path.parent if member.issym() else dest_resolved
+            link_target = (link_base / member.linkname).resolve()
+            if link_target != dest_resolved and dest_resolved not in link_target.parents:
+                raise ValueError(f"Unsafe tar link escaping target directory: {member.name} -> {member.linkname}")
+    if sys.version_info >= (3, 12):
+        tf.extractall(dest, filter="data")
+    else:
+        tf.extractall(dest)
+
+
 class SecretScanner:
     """Detect accidental secrets, tokens, or internal IPs before committing/snapshotting."""
 
@@ -440,6 +459,12 @@ class BackupManager:
 
     def _ensure_dir(self) -> None:
         if not self._created and not self.dry_run:
+            candidate = self.root
+            suffix = 1
+            while candidate.exists():
+                candidate = self.root.parent / f"{self.root.name}-{suffix}"
+                suffix += 1
+            self.root = candidate
             self.root.mkdir(parents=True, exist_ok=True)
             self._created = True
 
@@ -544,6 +569,7 @@ class Context:
         self.warnings: List[str] = []
         self._assets_extracted: Optional[Path] = None
         self._prefs_cache: Optional[Dict[str, Any]] = None
+        self._session_prefs: Dict[str, Any] = {}
 
     def t(self, en: str, zh: str) -> str:
         """Return localized string based on ctx.lang ('en' or 'zh')."""
@@ -572,13 +598,16 @@ class Context:
         return dict(self._prefs_cache)
 
     def get_pref(self, key: str) -> Any:
-        """Read a saved per-machine preference (returns None under --reconfigure)."""
+        """Read a saved per-machine preference (returns None under --reconfigure unless set in this run)."""
+        if key in self._session_prefs:
+            return self._session_prefs[key]
         if self.reconfigure:
             return None
         return self.load_prefs().get(key)
 
     def set_pref(self, key: str, value: Any) -> None:
         """Persist a per-machine preference unless running in --dry-run mode."""
+        self._session_prefs[key] = value
         prefs = self.load_prefs()
         prefs[key] = value
         self._prefs_cache = prefs
@@ -636,7 +665,12 @@ class Context:
     # --- File operations --------------------------------------------------
 
     def is_linked_to(self, target: Path, source: Path) -> bool:
-        return target.is_symlink() and target.resolve() == source.resolve()
+        if not target.is_symlink():
+            return False
+        try:
+            return target.resolve() == source.resolve()
+        except (OSError, RuntimeError):
+            return False
 
     def ensure_symlink(self, source: Path, target: Path) -> bool:
         """Idempotently symlink target -> source with automatic backup. Returns True if changed."""
@@ -807,7 +841,7 @@ class Context:
         dest = tmp_dir / "assets_bundle"
         dest.mkdir(parents=True, exist_ok=True)
         with tarfile.open(self.assets_tar, "r:*") as tf:
-            tf.extractall(dest)
+            safe_extract_tar(tf, dest)
         self._assets_extracted = dest
         return dest
 
