@@ -1,0 +1,16 @@
+{
+  "suggest.noselect": true,
+  "coc.preferences.formatOnSave": false,
+  "hover.floatConfig": {
+    "border": true,
+    "rounded": true
+  },
+  "suggest.floatConfig": {
+    "border": true,
+    "rounded": true
+  },
+  "diagnostic.floatConfig": {
+    "border": true,
+    "rounded": true
+  }
+}

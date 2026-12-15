@@ -66,7 +66,10 @@ cd ~/dotfiles
 # 7. Pull latest changes and re-apply (auto-selects cli on headless / desktop on GUI)
 ./run.py --update
 
-# 8. Stage optional system helper scripts into ~/bin (opt-in; never mutates GRUB/GDM silently)
+# 8. Re-prompt saved per-machine preferences (e.g. Vim :PlugInstall); pass -y to auto-confirm
+./run.py --only vim --reconfigure
+
+# 9. Stage optional system helper scripts into ~/bin (opt-in; never mutates GRUB/GDM silently)
 ./run.py --only system
 ```
 
@@ -77,7 +80,7 @@ cd ~/dotfiles
 | `core` | `shell` | Zsh + Oh-My-Zsh + Powerlevel10k + `~/.zshrc.local` isolation |
 | `core` | `cli` | `bat` config + `delta` / `eza` / `fd` / `fzf` / `zoxide` / `fastfetch` |
 | `core` | `tmux` | Zero-plugin Catppuccin Mocha capsule statusbar + TrueColor + clipboard |
-| `core` | `vim` | `vimplus` custom configs (Catppuccin Mocha + 2MB buffer-local guard) & `.clang-format` |
+| `core` | `vim` | Full Vim config (`.vimrc` + `coc.nvim` + `vim-plug` + Catppuccin Mocha + 2MB guard + opt-in `:PlugInstall`) & `.clang-format` |
 | `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` isolation |
 | `desktop` | `ide` | VS Code & Cursor JSONC deep merge + keybindings + extension manifest |
 | `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor (`GtkSourceView` 4 / 300 / 5) |

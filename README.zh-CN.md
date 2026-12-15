@@ -66,7 +66,10 @@ cd ~/dotfiles
 # 7. 一键拉取最新仓库并自动同步（无头自动选 cli，桌面自动选 desktop；也可搭配 --profile/--only）
 ./run.py --update
 
-# 8. 部署可选系统底层脚本到 ~/bin（默认不执行，不静默修改 GRUB/GDM）
+# 8. 重新选择已保存的本机偏好（如是否安装 Vim 插件，存 ~/.config/dotfiles/prefs.json）；-y 免确认
+./run.py --only vim --reconfigure
+
+# 9. 部署可选系统底层脚本到 ~/bin（默认不执行，不静默修改 GRUB/GDM）
 ./run.py --only system
 ```
 
@@ -77,7 +80,7 @@ cd ~/dotfiles
 | `core` | `shell` | Zsh + Oh-My-Zsh + Powerlevel10k + `~/.zshrc.local` 分离 |
 | `core` | `cli` | `bat` 配置 + `delta` / `eza` / `fd` / `fzf` / `zoxide` / `fastfetch` |
 | `core` | `tmux` | 零插件 Catppuccin Mocha 胶囊状态栏 + TrueColor + 跨平台剪贴板 |
-| `core` | `vim` | `vimplus` 自定义配置（Catppuccin + 2MB Buffer 级大文件防卡死）与 `.clang-format` |
+| `core` | `vim` | 完整 Vim 配置（`.vimrc` + `coc.nvim` + `vim-plug` + Catppuccin + 2MB 大文件防卡死 + 询问式 `:PlugInstall`）与 `.clang-format` |
 | `core` | `git` | `git-delta` Catppuccin Mocha + `zdiff3` + `~/.gitconfig.local` 隔离 |
 | `desktop` | `ide` | VS Code / Cursor JSONC 键级合并 + 快捷键 + 扩展清单同步/快照 |
 | `desktop` | `apps` | Typora + Terminator + gedit / GNOME Text Editor（自动探测 `GtkSourceView` 4 / 300 / 5） |

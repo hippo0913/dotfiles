@@ -522,19 +522,27 @@ class Context:
         gh_proxy: str = "",
         repo_root: Path = REPO_ROOT,
         lang: Optional[str] = None,
+        assume_yes: bool = False,
+        reconfigure: bool = False,
+        is_update: bool = False,
     ) -> None:
         self.env = env
         self.log = log
         self.dry_run = dry_run
         self.no_sudo = no_sudo
+        self.assume_yes = assume_yes
+        self.reconfigure = reconfigure
+        self.is_update = is_update
         self.assets_tar = assets_tar
         self.gh_proxy = gh_proxy.rstrip("/") if gh_proxy else ""
         self.repo_root = repo_root
         self.configs = repo_root / "configs"
+        self.prefs_path = env.xdg_config / "dotfiles" / "prefs.json"
         self.lang = detect_lang(lang)
         self.backup = BackupManager(env, dry_run, log)
         self.warnings: List[str] = []
         self._assets_extracted: Optional[Path] = None
+        self._prefs_cache: Optional[Dict[str, Any]] = None
 
     def t(self, en: str, zh: str) -> str:
         """Return localized string based on ctx.lang ('en' or 'zh')."""
@@ -543,6 +551,86 @@ class Context:
     def warn(self, msg: str) -> None:
         self.warnings.append(msg)
         self.log.warn(msg)
+
+    def is_interactive(self) -> bool:
+        """Return True when stdin is an interactive TTY (or DOTFILES_FORCE_PROMPT=1 in tests)."""
+        return sys.stdin.isatty() or os.environ.get("DOTFILES_FORCE_PROMPT") == "1"
+
+    def load_prefs(self) -> Dict[str, Any]:
+        """Load per-machine preferences from ~/.config/dotfiles/prefs.json (not tracked in Git)."""
+        if self._prefs_cache is not None:
+            return dict(self._prefs_cache)
+        if not self.prefs_path.is_file():
+            self._prefs_cache = {}
+            return {}
+        try:
+            data = json.loads(self.prefs_path.read_text(encoding="utf-8"))
+            self._prefs_cache = data if isinstance(data, dict) else {}
+        except Exception:
+            self._prefs_cache = {}
+        return dict(self._prefs_cache)
+
+    def get_pref(self, key: str) -> Any:
+        """Read a saved per-machine preference (returns None under --reconfigure)."""
+        if self.reconfigure:
+            return None
+        return self.load_prefs().get(key)
+
+    def set_pref(self, key: str, value: Any) -> None:
+        """Persist a per-machine preference unless running in --dry-run mode."""
+        prefs = self.load_prefs()
+        prefs[key] = value
+        self._prefs_cache = prefs
+        if self.dry_run:
+            return
+        self.prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        self.prefs_path.write_text(json.dumps(prefs, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def confirm(self, prompt: str, default: bool = False) -> bool:
+        """Ask the user for y/N confirmation (returns default when non-interactive unless --yes)."""
+        if self.assume_yes:
+            return True
+        if not self.is_interactive():
+            return default
+        suffix = " [Y/n]: " if default else " [y/N]: "
+        try:
+            ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}{suffix}").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+        if not ans:
+            return default
+        if ans in ("y", "yes"):
+            return True
+        if ans in ("n", "no"):
+            return False
+        return default
+
+    def prompt_feature_pref(self, key: str, prompt: str, default: bool = False) -> bool:
+        """Resolve an optional heavy feature via saved machine pref or interactive y/n/s prompt."""
+        saved = self.get_pref(key)
+        if isinstance(saved, bool):
+            return saved
+        if self.assume_yes:
+            return True
+        if self.dry_run or not self.is_interactive():
+            return default
+        choices = self.t(
+            "[y=install & remember / n=skip once / s=always skip on this host] (default n): ",
+            "[y=安装并记住 / n=仅本次跳过 / s=本机永久跳过] (默认 n): ",
+        )
+        try:
+            ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}\n         {choices}").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+        if ans in ("y", "yes"):
+            self.set_pref(key, True)
+            return True
+        if ans in ("s", "skip", "never"):
+            self.set_pref(key, False)
+            return False
+        return False
 
     # --- File operations --------------------------------------------------
 
@@ -758,6 +846,14 @@ class ModuleBase(abc.ABC):
     def is_applicable(self, ctx: Context) -> Tuple[bool, str]:
         """Return (applicable, reason). Override for OS/desktop specific modules."""
         return True, ""
+
+    def prepare(self, ctx: Context) -> None:
+        """Optional pre-apply hook to collect per-machine preferences before execution."""
+        return None
+
+    def plan_summary(self, ctx: Context) -> Optional[str]:
+        """Optional extra action note shown in the pre-apply plan (e.g. network downloads)."""
+        return None
 
     @abc.abstractmethod
     def check(self, ctx: Context) -> Tuple[bool, str]:

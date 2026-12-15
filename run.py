@@ -212,6 +212,37 @@ def run_check(selected: Sequence[ModuleBase], ctx: Context) -> int:
 
 
 def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
+    # Phase 1: Plan & collect any undecided per-machine preferences BEFORE touching disk
+    planned_items: List[tuple] = []
+    for mod in selected:
+        applicable, _ = mod.is_applicable(ctx)
+        if not applicable:
+            continue
+        synced, detail = mod.check(ctx)
+        mod.prepare(ctx)
+        extra = mod.plan_summary(ctx)
+        if not synced or extra:
+            parts = []
+            if not synced:
+                parts.append(detail)
+            if extra:
+                parts.append(extra)
+            planned_items.append((mod.id, mod.display_name(ctx.lang), "; ".join(parts)))
+
+    if planned_items and not ctx.dry_run:
+        ctx.log.header(
+            ctx.t(
+                f"Execution Plan ({len(planned_items)} module(s) with pending actions)",
+                f"变更计划预览（共 {len(planned_items)} 个模块有待执行项）",
+            )
+        )
+        for mid, mname, note in planned_items:
+            ctx.log.info(f"{mid:<10} ({mname}) — {note}")
+        if not ctx.is_update and ctx.is_interactive() and not ctx.assume_yes:
+            if not ctx.confirm(ctx.t("Proceed with these changes?", "确认执行以上变更？"), default=True):
+                ctx.log.info(ctx.t("Cancelled by user (no files modified).", "已取消执行（未修改任何文件）。"))
+                return 0
+
     mode = ctx.t("DRY-RUN Preview", "DRY-RUN 预览") if ctx.dry_run else ctx.t("Applying Configuration", "应用配置")
     ctx.log.header(f"{mode} ({ctx.env.summary()})")
 
@@ -300,6 +331,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--snapshot", action="store_true", help="Export live lists/dconf back to configs/")
     p.add_argument("--scan-secrets", action="store_true", help="Scan repo for secrets/private IPs/hardcoded paths")
     p.add_argument("--no-sudo", action="store_true", help="Skip all commands requiring sudo")
+    p.add_argument("-y", "--yes", action="store_true", help="Auto-confirm prompts and optional installs")
+    p.add_argument("--reconfigure", action="store_true", help="Re-prompt saved per-machine preferences (~/.config/dotfiles/prefs.json)")
     p.add_argument("--assets-tar", type=Path, help="Offline tar.gz bundle for fonts/themes/CLI binaries")
     p.add_argument("--gh-proxy", default=os.environ.get("GH_PROXY", ""), help="Optional GitHub mirror prefix")
     p.add_argument("--lang", choices=("en", "zh"), default=None, help="Output language: en | zh (auto-detected by default)")
@@ -408,6 +441,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         gh_proxy=args.gh_proxy,
         repo_root=REPO_ROOT,
         lang=lang,
+        assume_yes=args.yes,
+        reconfigure=args.reconfigure,
+        is_update=args.update,
     )
 
     if args.scan_secrets:

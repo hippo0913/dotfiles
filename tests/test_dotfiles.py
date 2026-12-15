@@ -31,17 +31,24 @@ from core.base import (
 import run as runner
 
 
-def run_cli(args, env_override):
+def run_cli(args, env_override, input_text=None):
     env = os.environ.copy()
     for k in ("TERMINATOR_BG_IMAGE", "DOTFILES_LANG", "GH_PROXY"):
         env.pop(k, None)
     env.update(env_override)
+    kwargs = {
+        "env": env,
+        "capture_output": True,
+        "text": True,
+        "cwd": str(REPO_ROOT),
+    }
+    if input_text is not None:
+        kwargs["input"] = input_text
+    else:
+        kwargs["stdin"] = subprocess.DEVNULL
     return subprocess.run(
         [sys.executable, str(REPO_ROOT / "run.py")] + list(args),
-        env=env,
-        capture_output=True,
-        text=True,
-        cwd=str(REPO_ROOT),
+        **kwargs,
     )
 
 
@@ -66,6 +73,7 @@ class TestCoreUtilities(unittest.TestCase):
         for rel in (
             "configs/core/cli/cli-tools.json",
             "configs/core/shell/omz-plugins.json",
+            "configs/core/vim/coc-settings.json",
             "configs/desktop/ide/vscode-base.json",
             "configs/desktop/ide/cursor-base.json",
             "configs/desktop/apps/typora-base.json",
@@ -198,7 +206,11 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         self.assertTrue((self.fake_home / ".zshrc.local").is_file())
         self.assertTrue((self.fake_home / ".gitconfig.local").is_file())
         self.assertTrue((self.fake_home / ".tmux.conf").is_symlink())
+        self.assertTrue((self.fake_home / ".vimrc").is_symlink())
         self.assertTrue((self.fake_home / ".vimrc.custom.config").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "coc-settings.json").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "autoload" / "plug.vim").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "colors" / "onedark.vim").is_symlink())
         self.assertTrue((self.fake_home / ".local" / "bin" / "delta").is_file())
         self.assertTrue((self.fake_home / ".local" / "share" / "fonts" / "Inter" / "Inter-Regular.ttf").is_file())
         self.assertTrue((self.fake_home / ".config" / "fcitx5" / "config").is_file())
@@ -272,7 +284,9 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         self.assertEqual((self.fake_home / ".zshrc").read_text(encoding="utf-8"), orig_zshrc)
         self.assertEqual((self.fake_home / ".tmux.conf").read_text(encoding="utf-8"), orig_tmux)
         self.assertEqual(vscode_settings.read_text(encoding="utf-8"), orig_vscode)
+        self.assertFalse((self.fake_home / ".vimrc").exists())
         self.assertFalse((self.fake_home / ".vimrc.custom.config").exists())
+        self.assertFalse((self.fake_home / ".vim" / "coc-settings.json").exists())
         self.assertFalse((self.fake_home / ".zshrc.local").exists())
 
     def test_ubuntu_22_vs_24_gtksourceview_detection(self):
@@ -562,6 +576,118 @@ with open({str(call_log)!r}, "a", encoding="utf-8") as f:
         self.assertIn("auto-selected profile: cli", r_upd.stdout)
         self.assertTrue((self.fake_home / ".zshrc").is_symlink())
         self.assertTrue((self.fake_home / ".tmux.conf").is_symlink())
+
+    def test_vim_migrates_legacy_vimplus_symlinks_and_runs_plug_install(self):
+        # 1. Seed a legacy ~/.vimplus directory-symlink layout
+        vimplus = self.fake_home / ".vimplus"
+        (vimplus / "autoload").mkdir(parents=True)
+        (vimplus / "colors").mkdir(parents=True)
+        (vimplus / ".vimrc").write_text("\" old vimplus vimrc\n", encoding="utf-8")
+        (vimplus / "autoload" / "plug.vim").write_text("\" old plug.vim\n", encoding="utf-8")
+        (vimplus / "colors" / "onedark.vim").write_text("\" old onedark\n", encoding="utf-8")
+
+        (self.fake_home / ".vim").mkdir(parents=True)
+        os.symlink(vimplus / ".vimrc", self.fake_home / ".vimrc")
+        os.symlink(vimplus / "autoload", self.fake_home / ".vim" / "autoload")
+        os.symlink(vimplus / "colors", self.fake_home / ".vim" / "colors")
+
+        # 2. Provide a mock vim that records args and materializes plugged dirs
+        from modules.m04_vim import VimModule
+
+        expected_plugins = VimModule._expected_plugin_names(REPO_ROOT / "configs" / "core" / "vim")
+        self.assertIn("coc.nvim", expected_plugins)
+        self.assertIn("catppuccin", expected_plugins)
+
+        mock_bin = self.tmp / "vim_mock_bin"
+        mock_bin.mkdir(parents=True)
+        call_log = self.tmp / "vim_calls.log"
+        mock_vim = mock_bin / "vim"
+        mock_vim.write_text(
+            f"""#!/usr/bin/env python3
+import os, pathlib, sys
+with open({str(call_log)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+plugged = pathlib.Path(os.environ["HOME"]) / ".vim" / "plugged"
+for name in {expected_plugins!r}:
+    (plugged / name).mkdir(parents=True, exist_ok=True)
+""",
+            encoding="utf-8",
+        )
+        mock_vim.chmod(0o755)
+        mock_git = mock_bin / "git"
+        mock_git.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        mock_git.chmod(0o755)
+
+        env = dict(self.base_env)
+        env.pop("DOTFILES_SKIP_NETWORK", None)
+        env["PATH"] = f"{mock_bin}:/usr/local/bin:/usr/bin:/bin"
+
+        # 2a. Interactive Plan-and-Apply cancelled at confirmation -> ZERO files modified
+        prompt_env = dict(env)
+        prompt_env["DOTFILES_FORCE_PROMPT"] = "1"
+        res_cancel = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], prompt_env, input_text="n\nn\n")
+        self.assertEqual(res_cancel.returncode, 0, res_cancel.stderr + res_cancel.stdout)
+        self.assertIn("Cancelled by user", res_cancel.stdout)
+        self.assertTrue((self.fake_home / ".vim" / "autoload").is_symlink(), "Cancelled run must not touch files")
+        self.assertFalse(call_log.exists())
+
+        # 2b. Non-interactive apply WITHOUT --yes: migrates legacy symlink dirs, links all 7 files, SKIPS :PlugInstall
+        res1 = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], env)
+        self.assertEqual(res1.returncode, 0, res1.stderr + res1.stdout)
+        self.assertFalse((self.fake_home / ".vim" / "autoload").is_symlink())
+        self.assertFalse((self.fake_home / ".vim" / "colors").is_symlink())
+        self.assertTrue((self.fake_home / ".vimrc").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "coc-settings.json").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "autoload" / "plug.vim").is_symlink())
+        self.assertTrue((self.fake_home / ".vim" / "colors" / "onedark.vim").is_symlink())
+        # Legacy ~/.vimplus files must remain completely untouched
+        self.assertEqual((vimplus / "autoload" / "plug.vim").read_text(encoding="utf-8"), "\" old plug.vim\n")
+        self.assertEqual((vimplus / "colors" / "onedark.vim").read_text(encoding="utf-8"), "\" old onedark\n")
+        self.assertFalse(call_log.exists(), "Non-interactive run without --yes must not auto-install plugins")
+        self.assertIn("Skipped Vim :PlugInstall", res1.stdout)
+
+        # 2c. Interactive prompt answered 's' (always skip on this host): persists pref & never asks again
+        prefs_file = Path(env["XDG_CONFIG_HOME"]) / "dotfiles" / "prefs.json"
+        res_skip_forever = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], prompt_env, input_text="s\n")
+        self.assertEqual(res_skip_forever.returncode, 0, res_skip_forever.stderr + res_skip_forever.stdout)
+        self.assertFalse(call_log.exists())
+        self.assertTrue(prefs_file.is_file())
+        self.assertEqual(json.loads(prefs_file.read_text(encoding="utf-8")).get("vim.install_plugins"), False)
+
+        # Follow-up interactive run reads saved False pref without prompting (EOF stdin succeeds cleanly)
+        res_quiet = run_cli(["--only", "vim", "--no-sudo", "--lang", "en"], prompt_env, input_text="")
+        self.assertEqual(res_quiet.returncode, 0, res_quiet.stderr + res_quiet.stdout)
+        self.assertIn("skipped by host preference", res_quiet.stdout)
+        self.assertFalse(call_log.exists())
+
+        # 2d. --reconfigure overrides saved pref; answering 'y' + confirming plan installs plugins & remembers True
+        res_yes = run_cli(
+            ["--only", "vim", "--no-sudo", "--reconfigure", "--lang", "en"],
+            prompt_env,
+            input_text="y\ny\n",
+        )
+        self.assertEqual(res_yes.returncode, 0, res_yes.stderr + res_yes.stdout)
+        self.assertEqual(json.loads(prefs_file.read_text(encoding="utf-8")).get("vim.install_plugins"), True)
+        calls = call_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("+PlugInstall --sync", calls[0])
+        self.assertIn("+qall", calls[0])
+
+        # 2e. Second apply with --yes: completely idempotent, vim is not invoked again
+        res2 = run_cli(["--only", "vim", "--no-sudo", "--yes", "--lang", "en"], env)
+        self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+        self.assertEqual(len(call_log.read_text(encoding="utf-8").splitlines()), 1)
+
+        # Rollback restores legacy directory symlinks cleanly
+        backup_root = self.fake_home / ".local" / "share" / "dotfiles-backup"
+        restore_scripts = sorted(backup_root.glob("*/restore.sh"))
+        self.assertTrue(restore_scripts)
+        rb = subprocess.run(["bash", str(restore_scripts[0])], capture_output=True, text=True, check=True)
+        self.assertIn("Rollback complete", rb.stdout)
+        self.assertTrue((self.fake_home / ".vim" / "autoload").is_symlink())
+        self.assertEqual(os.readlink(self.fake_home / ".vim" / "autoload"), str(vimplus / "autoload"))
+        self.assertTrue((self.fake_home / ".vim" / "colors").is_symlink())
+        self.assertEqual(os.readlink(self.fake_home / ".vim" / "colors"), str(vimplus / "colors"))
 
 
 if __name__ == "__main__":
