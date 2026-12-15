@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -78,6 +79,26 @@ def colorize(text: str, code: str) -> str:
     if not Colors.enabled():
         return text
     return f"{code}{text}{Colors.RESET}"
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def display_width(text: str) -> int:
+    """Compute monospace terminal column width (handles CJK wide chars and ANSI escapes)."""
+    plain = _ANSI_RE.sub("", text)
+    width = 0
+    for ch in plain:
+        if unicodedata.combining(ch):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return width
+
+
+def pad_display(text: str, width: int) -> str:
+    """Right-pad text with spaces to the target terminal display width."""
+    gap = width - display_width(text)
+    return text + (" " * gap if gap > 0 else "")
 
 
 class Logger:
@@ -570,6 +591,7 @@ class Context:
         self._assets_extracted: Optional[Path] = None
         self._prefs_cache: Optional[Dict[str, Any]] = None
         self._session_prefs: Dict[str, Any] = {}
+        self.had_interactive_prompts: bool = False
 
     def t(self, en: str, zh: str) -> str:
         """Return localized string based on ctx.lang ('en' or 'zh')."""
@@ -597,6 +619,10 @@ class Context:
             self._prefs_cache = {}
         return dict(self._prefs_cache)
 
+    def saved_pref_raw(self, key: str) -> Any:
+        """Read the persisted value on disk (ignores --reconfigure) for display hints."""
+        return self.load_prefs().get(key)
+
     def get_pref(self, key: str) -> Any:
         """Read a saved per-machine preference (returns None under --reconfigure unless set in this run)."""
         if key in self._session_prefs:
@@ -617,26 +643,38 @@ class Context:
         self.prefs_path.write_text(json.dumps(prefs, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def confirm(self, prompt: str, default: bool = False) -> bool:
-        """Ask the user for y/N confirmation (returns default when non-interactive unless --yes)."""
+        """Ask the user for y/N confirmation, re-prompting on typos (returns default when non-interactive)."""
         if self.assume_yes:
             return True
         if not self.is_interactive():
             return default
         suffix = " [Y/n]: " if default else " [y/N]: "
-        try:
-            ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}{suffix}").strip().lower()
-        except EOFError:
-            print()
-            return False
-        if not ans:
-            return default
-        if ans in ("y", "yes"):
-            return True
-        if ans in ("n", "no"):
-            return False
-        return default
+        while True:
+            try:
+                ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}{suffix}").strip().lower()
+            except EOFError:
+                print()
+                return False
+            if not ans:
+                return default
+            if ans in ("y", "yes"):
+                return True
+            if ans in ("n", "no"):
+                return False
+            self.log.warn(
+                self.t(
+                    f"Invalid input '{ans}'; please enter y or n (Enter = {'y' if default else 'n'}).",
+                    f"无效输入 '{ans}'，请输入 y 或 n（直接回车默认 {'y' if default else 'n'}）。",
+                )
+            )
 
-    def prompt_feature_pref(self, key: str, prompt: str, default: bool = False) -> bool:
+    def prompt_feature_pref(
+        self,
+        key: str,
+        prompt: str,
+        default: bool = False,
+        module_tag: str = "",
+    ) -> bool:
         """Resolve an optional heavy feature via saved machine pref or interactive y/n/s prompt."""
         saved = self.get_pref(key)
         if isinstance(saved, bool):
@@ -645,22 +683,41 @@ class Context:
             return True
         if self.dry_run or not self.is_interactive():
             return default
+
+        self.had_interactive_prompts = True
+        prefix = f"[{module_tag}] " if module_tag else ""
+        hint = ""
+        if self.reconfigure:
+            prev = self.saved_pref_raw(key)
+            if prev is True:
+                hint = self.t(" (current: install)", "（当前已记住: 安装）")
+            elif prev is False:
+                hint = self.t(" (current: always skip)", "（当前已记住: 永久跳过）")
         choices = self.t(
             "[y=install & remember / n=skip once / s=always skip on this host] (default n): ",
             "[y=安装并记住 / n=仅本次跳过 / s=本机永久跳过] (默认 n): ",
         )
-        try:
-            ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}\n         {choices}").strip().lower()
-        except EOFError:
-            print()
-            return False
-        if ans in ("y", "yes"):
-            self.set_pref(key, True)
-            return True
-        if ans in ("s", "skip", "never"):
-            self.set_pref(key, False)
-            return False
-        return False
+        print(f"  {colorize('[ASK]', Colors.YELLOW)}  {prefix}{prompt}{hint}", flush=True)
+        while True:
+            try:
+                ans = input(f"         {choices}").strip().lower()
+            except EOFError:
+                print()
+                return False
+            if not ans or ans in ("n", "no"):
+                return False
+            if ans in ("y", "yes"):
+                self.set_pref(key, True)
+                return True
+            if ans in ("s", "skip", "never"):
+                self.set_pref(key, False)
+                return False
+            self.log.warn(
+                self.t(
+                    f"Invalid input '{ans}'; please enter y, n, or s.",
+                    f"无效输入 '{ans}'，请输入 y / n / s。",
+                )
+            )
 
     # --- File operations --------------------------------------------------
 

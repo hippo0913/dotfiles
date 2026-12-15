@@ -728,25 +728,35 @@ for name in {expected_plugins!r}:
         self.assertIn("installed: rust, go", r_chk2.stdout)
         self.assertIn("optional: uv, frontend", r_chk2.stdout)
 
-        # 3. Interactive prompt asks ONLY for remaining missing toolchains (uv, frontend):
-        #    answer 's' for uv (persist False) and 'n' for frontend (skip once)
+        # 3. Single multi-select prompt lists installed (rust, go) and asks ONLY for missing (1=uv, 2=frontend):
+        #    send an invalid typo first ('99') -> must warn & re-prompt; then pick '1' (uv=True, frontend=False)
+        #    and cancel plan confirmation ('n') so zero network calls run.
         prompt_env = dict(env)
         prompt_env["DOTFILES_FORCE_PROMPT"] = "1"
-        r_prompt = run_cli(["--only", "toolchains", "--lang", "en"], prompt_env, input_text="s\nn\n")
+        r_prompt = run_cli(["--only", "toolchains", "--lang", "en"], prompt_env, input_text="99\n1\nn\n")
         self.assertEqual(r_prompt.returncode, 0, r_prompt.stderr + r_prompt.stdout)
+        self.assertIn("Invalid option(s): 99", r_prompt.stdout)
+        self.assertIn("Cancelled by user", r_prompt.stdout)
         prefs_file = Path(env["XDG_CONFIG_HOME"]) / "dotfiles" / "prefs.json"
         prefs = json.loads(prefs_file.read_text(encoding="utf-8"))
-        self.assertEqual(prefs.get("toolchains.uv"), False)
-        self.assertNotIn("toolchains.frontend", prefs)
+        self.assertEqual(prefs.get("toolchains.uv"), True)
+        self.assertEqual(prefs.get("toolchains.frontend"), False)
         self.assertNotIn("toolchains.rust", prefs)
         self.assertNotIn("toolchains.go", prefs)
 
-        # 4. If user opted into uv (pref=True) while missing, --check flags WARN
-        prefs["toolchains.uv"] = True
-        prefs_file.write_text(json.dumps(prefs), encoding="utf-8")
+        # 4. Opted-in uv (pref=True) while missing -> --check flags WARN
         r_chk3 = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
         self.assertEqual(r_chk3.returncode, 0, r_chk3.stderr + r_chk3.stdout)
         self.assertIn("Opted-in toolchain(s) not installed: uv", r_chk3.stdout)
+
+        # 5. --reconfigure shows current saved hints and accepts 's' to skip all missing
+        r_reconf = run_cli(["--only", "toolchains", "--reconfigure", "--lang", "en"], prompt_env, input_text="s\n")
+        self.assertEqual(r_reconf.returncode, 0, r_reconf.stderr + r_reconf.stdout)
+        self.assertIn("(current: install)", r_reconf.stdout)
+        self.assertIn("(current: skip)", r_reconf.stdout)
+        prefs2 = json.loads(prefs_file.read_text(encoding="utf-8"))
+        self.assertEqual(prefs2.get("toolchains.uv"), False)
+        self.assertEqual(prefs2.get("toolchains.frontend"), False)
 
     def test_packages_separate_apt_and_lang_tools_host_prefs(self):
         mock_bin = self.tmp / "pkg_mock_bin"
@@ -920,6 +930,7 @@ for name in {expected_plugins!r}:
         import io
         from core.base import safe_extract_tar
 
+        # 1. Valid archive extracts cleanly
         good_tar = self.tmp / "good.tar.gz"
         with tarfile.open(good_tar, "w:gz") as tf:
             info = tarfile.TarInfo("dir/hello.txt")
@@ -931,6 +942,7 @@ for name in {expected_plugins!r}:
             safe_extract_tar(tf, good_dest)
         self.assertEqual((good_dest / "dir" / "hello.txt").read_bytes(), payload)
 
+        # 2. Path traversal member ../escape.txt must raise ValueError
         bad_tar = self.tmp / "bad.tar"
         with tarfile.open(bad_tar, "w") as tf:
             info = tarfile.TarInfo("../escape.txt")
@@ -941,6 +953,7 @@ for name in {expected_plugins!r}:
             with self.assertRaises(ValueError):
                 safe_extract_tar(tf, self.tmp / "bad_out")
 
+        # 3. Escaping symlink must raise ValueError
         sym_tar = self.tmp / "sym.tar"
         with tarfile.open(sym_tar, "w") as tf:
             info = tarfile.TarInfo("link")
@@ -959,27 +972,31 @@ for name in {expected_plugins!r}:
             env = EnvInfo()
         ctx = Context(env=env, log=Logger(), repo_root=REPO_ROOT, reconfigure=True)
 
+        # Before set_pref, reconfigure returns None even if disk has True
         prefs_file = env.xdg_config / "dotfiles" / "prefs.json"
         prefs_file.parent.mkdir(parents=True, exist_ok=True)
         prefs_file.write_text('{"toolchains.rust": true}\n', encoding="utf-8")
         self.assertIsNone(ctx.get_pref("toolchains.rust"))
 
+        # After set_pref in same session, downstream modules see fresh value immediately
         ctx.set_pref("toolchains.rust", False)
         self.assertEqual(ctx.get_pref("toolchains.rust"), False)
 
+        # Symlink loop must return False cleanly instead of crashing
         loop_a = self.fake_home / "loop_a"
         loop_b = self.fake_home / "loop_b"
         os.symlink(loop_b, loop_a)
         os.symlink(loop_a, loop_b)
         self.assertFalse(ctx.is_linked_to(loop_a, self.fake_home / "real"))
 
+        # Same-second BackupManager collision gets unique directory and preserves first restore.sh
         f1 = self.fake_home / "file1.txt"
         f2 = self.fake_home / "file2.txt"
         f1.write_text("one", encoding="utf-8")
         f2.write_text("two", encoding="utf-8")
         bm1 = BackupManager(env, dry_run=False, log=Logger())
         bm2 = BackupManager(env, dry_run=False, log=Logger())
-        bm2.root = bm1.root
+        bm2.root = bm1.root  # force identical timestamp
         bm1.backup(f1)
         rs1 = bm1.write_restore_script()
         bm2.backup(f2)
@@ -995,15 +1012,18 @@ for name in {expected_plugins!r}:
         env = dict(self.base_env)
         env["PATH"] = str(empty_bin)
 
+        # 1. Headless --check auto-selects cli (no ide/apps/gnome false-positive warnings)
         r_headless = run_cli(["--check", "--lang", "en"], env)
         self.assertEqual(r_headless.returncode, 0, r_headless.stderr + r_headless.stdout)
         self.assertNotIn("VS Code & Cursor", r_headless.stdout)
         self.assertNotIn("GNOME Desktop", r_headless.stdout)
 
+        # Explicit --profile desktop --check still audits desktop modules
         r_desktop = run_cli(["--profile", "desktop", "--check", "--lang", "en"], env)
         self.assertEqual(r_desktop.returncode, 0, r_desktop.stderr + r_desktop.stdout)
         self.assertIn("VS Code & Cursor", r_desktop.stdout)
 
+        # 2. Interrupted rustup (proxy symlinks exist, ~/.rustup/toolchains empty) -> NOT installed
         cargo_bin = self.fake_home / ".cargo" / "bin"
         cargo_bin.mkdir(parents=True)
         rustup = cargo_bin / "rustup"
@@ -1016,10 +1036,32 @@ for name in {expected_plugins!r}:
         self.assertEqual(r_partial.returncode, 0, r_partial.stderr + r_partial.stdout)
         self.assertIn("optional: rust", r_partial.stdout)
 
+        # Once a toolchain directory exists under ~/.rustup/toolchains, rust is detected as installed
         (self.fake_home / ".rustup" / "toolchains" / "stable-x86_64-unknown-linux-gnu").mkdir(parents=True)
         r_ready = run_cli(["--only", "toolchains", "--check", "--lang", "en"], env)
         self.assertEqual(r_ready.returncode, 0, r_ready.stderr + r_ready.stdout)
         self.assertIn("installed: rust", r_ready.stdout)
+
+    def test_interactive_typo_reprompt_and_cjk_display_width(self) -> None:
+        from unittest import mock
+        from core.base import Context, EnvInfo, Logger, display_width, pad_display
+
+        # 1. CJK + ANSI display width padding
+        self.assertEqual(display_width("多语言工具链"), 12)
+        self.assertEqual(display_width("\033[32mOK\033[0m"), 2)
+        self.assertEqual(display_width(pad_display("多语言工具链", 22)), 22)
+
+        # 2. confirm() and prompt_feature_pref() re-prompt on typos instead of silently skipping
+        with mock.patch.dict(os.environ, self.base_env):
+            env = EnvInfo()
+        ctx = Context(env=env, log=Logger(), repo_root=REPO_ROOT, lang="en")
+        with mock.patch.object(Context, "is_interactive", return_value=True):
+            with mock.patch("builtins.input", side_effect=["typo", "y"]):
+                self.assertTrue(ctx.confirm("Proceed?", default=False))
+            with mock.patch("builtins.input", side_effect=["bad", "s"]):
+                self.assertFalse(ctx.prompt_feature_pref("demo.key", "Install?", module_tag="demo"))
+            self.assertEqual(ctx.get_pref("demo.key"), False)
+            self.assertTrue(ctx.had_interactive_prompts)
 
 
 if __name__ == "__main__":

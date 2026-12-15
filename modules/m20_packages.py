@@ -123,6 +123,7 @@ class PackagesModule(ModuleBase):
                         f"是否通过 sudo apt-get 安装缺少的 {len(missing_apt)} 个基础软件包（{preview}）？",
                     ),
                     default=False,
+                    module_tag="packages",
                 )
 
         missing_pipx, missing_npm = self._missing_lang_tools(ctx)
@@ -136,6 +137,7 @@ class PackagesModule(ModuleBase):
                     f"是否安装可选全局工具（{names}）？",
                 ),
                 default=False,
+                module_tag="packages",
             )
 
     def plan_summary(self, ctx: Context) -> Optional[str]:

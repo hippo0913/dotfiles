@@ -192,33 +192,51 @@ class VimModule(ModuleBase):
         if not all_missing:
             return None
 
+        ctx.had_interactive_prompts = True
+        hint = ""
+        if ctx.reconfigure:
+            prev = ctx.saved_pref_raw(self.PREF_COC_EXT)
+            if prev in ("match", "all", "skip"):
+                hint = ctx.t(f" (current: {prev})", f"（当前已记住: {prev}）")
+
         matched_str = ", ".join(matched_exts) if matched_exts else ctx.t("(none pending)", "（当前无新增匹配项）")
         all_str = ", ".join(self.ALL_COC_EXTENSIONS)
-        prompt = ctx.t(
-            f"Install Vim coc.nvim language extensions?\n"
+        header = ctx.t(
+            f"[vim] Install Vim coc.nvim language extensions?{hint}\n"
             f"         - [m] Match host languages ({len(matched_exts)} pending: {matched_str})\n"
-            f"         - [a] Install all {len(self.ALL_COC_EXTENSIONS)} ({all_str})\n"
-            f"         [m=match & remember / a=all & remember / n=skip once / s=always skip on this host] (default n): ",
-            f"是否安装 Vim coc.nvim 多语言扩展？\n"
+            f"         - [a] Install all {len(self.ALL_COC_EXTENSIONS)} ({all_str})",
+            f"[vim] 是否安装 Vim coc.nvim 多语言扩展？{hint}\n"
             f"         - [m] 按本机语言自动匹配（本次 {len(matched_exts)} 个: {matched_str}）\n"
-            f"         - [a] 全量安装全部 {len(self.ALL_COC_EXTENSIONS)} 个（{all_str}）\n"
-            f"         [m=按匹配并记住 / a=全装并记住 / n=仅本次跳过 / s=本机永久跳过] (默认 n): ",
+            f"         - [a] 全量安装全部 {len(self.ALL_COC_EXTENSIONS)} 个（{all_str}）",
         )
-        try:
-            ans = input(f"  {colorize('[ASK]', Colors.YELLOW)}  {prompt}").strip().lower()
-        except EOFError:
-            print()
-            return None
-        if ans in ("m", "match"):
-            ctx.set_pref(self.PREF_COC_EXT, "match")
-            return "match"
-        if ans in ("a", "all"):
-            ctx.set_pref(self.PREF_COC_EXT, "all")
-            return "all"
-        if ans in ("s", "skip", "never"):
-            ctx.set_pref(self.PREF_COC_EXT, "skip")
-            return "skip"
-        return None
+        choices = ctx.t(
+            "         [m=match & remember / a=all & remember / n=skip once / s=always skip on this host] (default n): ",
+            "         [m=按匹配并记住 / a=全装并记住 / n=仅本次跳过 / s=本机永久跳过] (默认 n): ",
+        )
+        print(f"  {colorize('[ASK]', Colors.YELLOW)}  {header}", flush=True)
+        while True:
+            try:
+                ans = input(choices).strip().lower()
+            except EOFError:
+                print()
+                return None
+            if not ans or ans in ("n", "no"):
+                return None
+            if ans in ("m", "match"):
+                ctx.set_pref(self.PREF_COC_EXT, "match")
+                return "match"
+            if ans in ("a", "all"):
+                ctx.set_pref(self.PREF_COC_EXT, "all")
+                return "all"
+            if ans in ("s", "skip", "never"):
+                ctx.set_pref(self.PREF_COC_EXT, "skip")
+                return "skip"
+            ctx.log.warn(
+                ctx.t(
+                    f"Invalid input '{ans}'; please enter m, a, n, or s.",
+                    f"无效输入 '{ans}'，请输入 m / a / n / s。",
+                )
+            )
 
     # --- Legacy symlink migration -----------------------------------------
 
@@ -275,6 +293,7 @@ class VimModule(ModuleBase):
                     f"检测到 {len(missing)} 个 Vim 插件尚未安装（含 coc.nvim 等，需联网）。是否通过 :PlugInstall 安装？",
                 ),
                 default=False,
+                module_tag="vim",
             )
 
         if self._can_install_coc(ctx):

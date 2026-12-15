@@ -9,13 +9,14 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from core.base import Context, ModuleBase, safe_extract_tar
+from core.base import Colors, Context, ModuleBase, colorize, safe_extract_tar
 
 
 class ToolchainsModule(ModuleBase):
@@ -166,18 +167,110 @@ class ToolchainsModule(ModuleBase):
         self._decisions = {}
         if os.environ.get("DOTFILES_SKIP_NETWORK") == "1":
             return
-        for key, pref_key, label_en, label_zh in self.ITEMS:
+
+        pending_ask: List[Tuple[str, str, str, str]] = []
+        installed_items: List[Tuple[str, str, str, str]] = []
+        for item in self.ITEMS:
+            key, pref_key, _, _ = item
             if self._is_installed(ctx, key):
+                installed_items.append(item)
                 continue
+            saved = ctx.get_pref(pref_key)
+            if isinstance(saved, bool):
+                self._decisions[key] = saved
+            elif ctx.assume_yes:
+                self._decisions[key] = True
+            else:
+                pending_ask.append(item)
+
+        if not pending_ask or ctx.dry_run or not ctx.is_interactive():
+            for key, _, _, _ in pending_ask:
+                self._decisions[key] = False
+            return
+
+        ctx.had_interactive_prompts = True
+        print(
+            f"  {colorize('[ASK]', Colors.YELLOW)}  "
+            + ctx.t(
+                "[toolchains] Select optional language toolchains to install on this host:",
+                "[toolchains] 请选择本机需要安装的可选开发语言工具链:",
+            ),
+            flush=True,
+        )
+        for key, _, label_en, label_zh in installed_items:
+            badge = colorize(ctx.t("(installed)", "（已就绪）"), Colors.GREEN)
+            print(f"         {badge} {ctx.t(label_en, label_zh)}", flush=True)
+
+        idx_map: Dict[str, Tuple[str, str]] = {}
+        key_map: Dict[str, Tuple[str, str]] = {}
+        for idx, (key, pref_key, label_en, label_zh) in enumerate(pending_ask, 1):
+            label = ctx.t(label_en, label_zh)
             if key == "frontend":
                 missing_parts = ", ".join(self._frontend_missing_parts(ctx))
-                prompt = ctx.t(
-                    f"Install {label_en} (missing: {missing_parts})?",
-                    f"是否安装 {label_zh}（缺失: {missing_parts}）？",
+                label += ctx.t(f" [missing: {missing_parts}]", f" [缺失: {missing_parts}]")
+            if ctx.reconfigure:
+                prev = ctx.saved_pref_raw(pref_key)
+                if prev is True:
+                    label += ctx.t(" (current: install)", "（当前: 安装）")
+                elif prev is False:
+                    label += ctx.t(" (current: skip)", "（当前: 永久跳过）")
+            print(f"         [{idx}] {label}", flush=True)
+            idx_map[str(idx)] = (key, pref_key)
+            key_map[key] = (key, pref_key)
+
+        prompt_line = ctx.t(
+            "         Enter numbers (e.g. 1,2 / all=all & remember / n=skip once / s=always skip listed; unselected remembered as skip) (default n): ",
+            "         请输入编号（如 1,2 / all=全选并记住 / n=本次跳过 / s=以下全部永久跳过；勾选编号时未选的将记住为跳过）(默认 n): ",
+        )
+        while True:
+            try:
+                raw = input(prompt_line).strip().lower()
+            except EOFError:
+                print()
+                for key, _, _, _ in pending_ask:
+                    self._decisions[key] = False
+                return
+
+            if not raw or raw in ("n", "no", "none"):
+                for key, _, _, _ in pending_ask:
+                    self._decisions[key] = False
+                return
+            if raw in ("s", "skip", "never"):
+                for key, pref_key, _, _ in pending_ask:
+                    ctx.set_pref(pref_key, False)
+                    self._decisions[key] = False
+                return
+            if raw in ("a", "all"):
+                for key, pref_key, _, _ in pending_ask:
+                    ctx.set_pref(pref_key, True)
+                    self._decisions[key] = True
+                return
+
+            tokens = [t.strip() for t in raw.replace(" ", ",").split(",") if t.strip()]
+            chosen_keys = set()
+            invalid: List[str] = []
+            for tok in tokens:
+                if tok in idx_map:
+                    chosen_keys.add(idx_map[tok][0])
+                elif tok in key_map:
+                    chosen_keys.add(key_map[tok][0])
+                else:
+                    invalid.append(tok)
+            if invalid or not chosen_keys:
+                bad = ", ".join(invalid) if invalid else raw
+                ctx.log.warn(
+                    ctx.t(
+                        f"Invalid option(s): {bad}. Use 1..{len(pending_ask)}, all, n, or s.",
+                        f"无效选项: {bad}。请输入 1..{len(pending_ask)}（逗号分隔）、all、n 或 s。",
+                    )
                 )
-            else:
-                prompt = ctx.t(f"Install {label_en}?", f"是否安装 {label_zh}？")
-            self._decisions[key] = ctx.prompt_feature_pref(pref_key, prompt, default=False)
+                continue
+
+            for key, pref_key, _, _ in pending_ask:
+                want = key in chosen_keys
+                ctx.set_pref(pref_key, want)
+                self._decisions[key] = want
+            return
 
     def plan_summary(self, ctx: Context) -> Optional[str]:
         chosen = [key for key, want in self._decisions.items() if want and not self._is_installed(ctx, key)]
@@ -227,15 +320,49 @@ class ToolchainsModule(ModuleBase):
             ctx.run_cmd([str(existing_rustup), "toolchain", "install", "stable", "--component", "rust-analyzer"], env_extra=rust_env)
             ctx.run_cmd([str(existing_rustup), "default", "stable"], env_extra=rust_env)
         else:
+            rust_targets = {
+                ("linux", "x86_64"): "x86_64-unknown-linux-gnu",
+                ("linux", "arm64"): "aarch64-unknown-linux-gnu",
+                ("darwin", "x86_64"): "x86_64-apple-darwin",
+                ("darwin", "arm64"): "aarch64-apple-darwin",
+            }
+            triple = rust_targets.get((ctx.env.os_name, ctx.env.arch))
             with tempfile.TemporaryDirectory() as tmp:
-                installer = Path(tmp) / "rustup-init.sh"
-                ctx.log.info(ctx.t("[1/2] Downloading rustup installer ...", "[1/2] 正在下载 rustup 安装脚本..."))
-                ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60, label="rustup-init.sh")
-                ctx.log.info(ctx.t("[2/2] Running rustup (rustc, cargo, rust-analyzer) ...", "[2/2] 正在安装 Rust 工具链（rustc、cargo、rust-analyzer）..."))
-                ctx.run_cmd(
-                    ["sh", str(installer), "-y", "--no-modify-path", "--default-toolchain", "stable", "--component", "rust-analyzer"],
-                    env_extra=rust_env,
-                )
+                if triple:
+                    installer_bin = Path(tmp) / "rustup-init"
+                    url = f"https://static.rust-lang.org/rustup/dist/{triple}/rustup-init"
+                    ctx.log.info(
+                        ctx.t(
+                            f"[1/2] Downloading rustup-init ({triple}) ...",
+                            f"[1/2] 正在下载 rustup-init ({triple})...",
+                        )
+                    )
+                    ctx.fetch_file(url, installer_bin, timeout=180, label="rustup-init")
+                    installer_bin.chmod(installer_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    ctx.log.info(
+                        ctx.t(
+                            "[2/2] Installing Rust stable toolchain & rust-analyzer ...",
+                            "[2/2] 正在安装 Rust stable 工具链与 rust-analyzer...",
+                        )
+                    )
+                    ctx.run_cmd(
+                        [str(installer_bin), "-y", "--no-modify-path", "--default-toolchain", "stable", "--component", "rust-analyzer"],
+                        env_extra=rust_env,
+                    )
+                else:
+                    installer = Path(tmp) / "rustup-init.sh"
+                    ctx.log.info(ctx.t("[1/2] Downloading rustup installer ...", "[1/2] 正在下载 rustup 安装脚本..."))
+                    ctx.fetch_file("https://sh.rustup.rs", installer, timeout=60, label="rustup-init.sh")
+                    ctx.log.info(
+                        ctx.t(
+                            "[2/2] Running rustup (rustc, cargo, rust-analyzer) ...",
+                            "[2/2] 正在安装 Rust 工具链（rustc、cargo、rust-analyzer）...",
+                        )
+                    )
+                    ctx.run_cmd(
+                        ["sh", str(installer), "-y", "--no-modify-path", "--default-toolchain", "stable", "--component", "rust-analyzer"],
+                        env_extra=rust_env,
+                    )
         ctx.log.ok(ctx.t("Installed Rust toolchain into ~/.cargo/bin", "已安装 Rust 工具链到 ~/.cargo/bin"))
 
     def _install_go(self, ctx: Context) -> None:

@@ -39,6 +39,7 @@ from core.base import (
     SecretScanner,
     colorize,
     detect_lang,
+    pad_display,
     tr,
 )
 
@@ -143,6 +144,7 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
 
     idx_map: Dict[str, str] = {}
     counter = 1
+    desktop_host = is_desktop_host(ctx.env)
     for cat in ("core", "desktop", "packages", "system"):
         cat_mods = [m for m in all_modules if m.category == cat]
         if not cat_mods:
@@ -150,46 +152,62 @@ def interactive_select(all_modules: Sequence[ModuleBase], ctx: Context) -> Optio
         en_lbl, zh_lbl = CATEGORY_LABELS.get(cat, (cat, cat))
         print(colorize(f"── {ctx.t(en_lbl, zh_lbl)} ──", Colors.BLUE + Colors.BOLD))
         for m in cat_mods:
-            ok, _ = m.check(ctx)
-            badge = colorize("OK", Colors.GREEN) if ok else colorize(ctx.t("PENDING", "待同步"), Colors.YELLOW)
+            if cat == "desktop" and not desktop_host:
+                badge = colorize(ctx.t("DESKTOP", "仅桌面"), Colors.DIM)
+            else:
+                ok, _ = m.check(ctx)
+                badge = colorize("OK", Colors.GREEN) if ok else colorize(ctx.t("PENDING", "待同步"), Colors.YELLOW)
             deps_note = ctx.t(f" (deps: {','.join(m.deps)})", f" (依赖: {','.join(m.deps)})") if m.deps else ""
-            m_name = m.display_name(ctx.lang)
+            m_name = pad_display(m.display_name(ctx.lang), 22)
             m_desc = m.display_description(ctx.lang)
-            print(f"  [{counter:2d}] {m.id:<10} {m_name:<20} [{badge}] {m_desc}{deps_note}")
+            print(f"  [{counter:2d}] {m.id:<10} {m_name} [{pad_display(badge, 7)}] {m_desc}{deps_note}")
             idx_map[str(counter)] = m.id
             counter += 1
         print()
 
-    raw = input(
-        ctx.t(
-            "Select option (e.g. c / d / k / s / 1,3,4 / q to quit): ",
-            "请输入选项（如 c / d / k / s / 1,3,4 / q 退出）: ",
-        )
-    ).strip().lower()
-    if not raw or raw == "q":
-        return None
-    if raw == "c":
-        return [m.id for m in all_modules if m.category in PROFILES["cli"]]
-    if raw == "d":
-        return [m.id for m in all_modules if m.category in PROFILES["desktop"]]
-    if raw == "k":
-        return ["__CHECK__"]
-    if raw == "s":
-        return ["__SNAPSHOT__"]
-
-    chosen: List[str] = []
-    for token in raw.replace(" ", ",").split(","):
-        token = token.strip()
-        if not token:
-            continue
-        if token in idx_map:
-            chosen.append(idx_map[token])
-        elif any(m.id == token for m in all_modules):
-            chosen.append(token)
-        else:
-            ctx.log.err(ctx.t(f"Invalid option: {token}", f"无效选项: {token}"))
+    prompt_msg = ctx.t(
+        "Select option (e.g. c / d / k / s / 1,3,4 / q to quit): ",
+        "请输入选项（如 c / d / k / s / 1,3,4 / q 退出）: ",
+    )
+    while True:
+        try:
+            raw = input(prompt_msg).strip().lower()
+        except EOFError:
+            print()
             return None
-    return chosen
+        if not raw or raw == "q":
+            return None
+        if raw == "c":
+            return [m.id for m in all_modules if m.category in PROFILES["cli"]]
+        if raw == "d":
+            return [m.id for m in all_modules if m.category in PROFILES["desktop"]]
+        if raw == "k":
+            return ["__CHECK__"]
+        if raw == "s":
+            return ["__SNAPSHOT__"]
+
+        chosen: List[str] = []
+        invalid: List[str] = []
+        for token in raw.replace(" ", ",").split(","):
+            token = token.strip()
+            if not token:
+                continue
+            if token in idx_map:
+                chosen.append(idx_map[token])
+            elif any(m.id == token for m in all_modules):
+                chosen.append(token)
+            else:
+                invalid.append(token)
+        if invalid or not chosen:
+            bad = ", ".join(invalid) if invalid else raw
+            ctx.log.warn(
+                ctx.t(
+                    f"Invalid option(s): {bad}. Try c / d / k / s / 1..{counter - 1} / q.",
+                    f"无效选项: {bad}。请输入 c / d / k / s / 1..{counter - 1} 或 q 退出。",
+                )
+            )
+            continue
+        return chosen
 
 
 def run_check(selected: Sequence[ModuleBase], ctx: Context) -> int:
@@ -247,7 +265,8 @@ def run_apply(selected: Sequence[ModuleBase], ctx: Context) -> int:
         )
         for mid, mname, note in planned_items:
             ctx.log.info(f"{mid:<10} ({mname}) — {note}")
-        if not ctx.is_update and ctx.is_interactive() and not ctx.assume_yes:
+        need_confirm = (not ctx.is_update) or ctx.had_interactive_prompts or ctx.reconfigure
+        if need_confirm and ctx.is_interactive() and not ctx.assume_yes:
             if not ctx.confirm(ctx.t("Proceed with these changes?", "确认执行以上变更？"), default=True):
                 ctx.log.info(ctx.t("Cancelled by user (no files modified).", "已取消执行（未修改任何文件）。"))
                 return 0
@@ -492,7 +511,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.list:
         for m in all_modules:
-            print(f"{m.id:<10} [{m.category:<8}] {m.display_name(ctx.lang):<20} deps={','.join(m.deps) or '-'}")
+            m_name = pad_display(m.display_name(ctx.lang), 22)
+            print(f"{m.id:<10} [{m.category:<8}] {m_name} deps={','.join(m.deps) or '-'}")
         return 0
 
     if args.only:
