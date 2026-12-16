@@ -156,7 +156,7 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         (bundle_src / "bin").mkdir(parents=True)
         (bundle_src / "fonts" / "Inter").mkdir(parents=True)
         (bundle_src / "rime-ice").mkdir(parents=True)
-        for tool in ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat"):
+        for tool in ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat", "glow"):
             p = bundle_src / "bin" / tool
             p.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
             p.chmod(0o755)

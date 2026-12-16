@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 
-CLI_BINARIES = ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat", "gh")
+CLI_BINARIES = ("delta", "eza", "fd", "fzf", "zoxide", "fastfetch", "bat", "glow", "gh")
 FONT_DIRS = ("Inter", "HarmonyOS-Sans-SC", "Sarasa-Term-SC-Nerd")
 THEMES = ("Fluent-round-Dark",)
 ICONS = ("Colloid-Dark", "Bibata-Modern-Ice")

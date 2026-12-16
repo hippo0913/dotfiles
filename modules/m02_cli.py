@@ -30,7 +30,9 @@ class CliModule(ModuleBase):
     def _has_tool(self, ctx: Context, binary: str) -> bool:
         if (ctx.env.local_bin / binary).is_file():
             return True
-        if shutil.which(binary):
+        found = shutil.which(binary)
+        # Ignore Snap-confined glow (cannot read dotfiles/hidden dirs or /tmp)
+        if found and not (binary == "glow" and Path(found).parts[:3] == ("/", "snap", "bin")):
             return True
         if binary == "bat" and shutil.which("batcat"):
             return True

@@ -69,6 +69,18 @@
         "linux_arm64": "https://github.com/sharkdp/bat/releases/download/v0.25.0/bat-v0.25.0-aarch64-unknown-linux-gnu.tar.gz"
       },
       "brew": "bat"
+    },
+    {
+      "name": "glow",
+      "version": "3.1.0",
+      "binary": "glow",
+      "urls": {
+        "linux_x86_64": "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Linux_x86_64.tar.gz",
+        "linux_arm64": "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Linux_arm64.tar.gz",
+        "darwin_x86_64": "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Darwin_x86_64.tar.gz",
+        "darwin_arm64": "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Darwin_arm64.tar.gz"
+      },
+      "brew": "glow"
     }
   ]
 }

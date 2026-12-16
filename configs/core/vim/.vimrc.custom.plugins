@@ -24,3 +24,6 @@ Plug 'catppuccin/vim', { 'as': 'catppuccin' }
 Plug 'leafgarland/typescript-vim', { 'for': ['typescript', 'typescriptreact'] }
 Plug 'maxmellon/vim-jsx-pretty', { 'for': ['javascript', 'javascriptreact', 'typescriptreact'] }
 Plug 'posva/vim-vue', { 'for': 'vue' }
+
+" Markdown 原地语法隐藏（conceal）与表格/公式高亮（配合 ,mc 一键切换）
+Plug 'preservim/vim-markdown', { 'for': 'markdown' }
