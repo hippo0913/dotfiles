@@ -5,6 +5,7 @@
 对应的一键脚本已收录在：
 - `configs/system/scripts/apply-ubuntu-tuning.sh`（支持 `--dry-run` 预览，硬件自动探测）
 - `configs/system/scripts/toggle-app.sh`（微信 / 飞书全局显隐与托盘唤醒）
+- `configs/system/scripts/auto-refresh-rate.py`（插电 240Hz / 拔电 60Hz 自动切换，走 Mutter D-Bus 保留 100% 缩放）
 
 ---
 
@@ -76,3 +77,16 @@ sudo ~/bin/apply-ubuntu-tuning.sh
 
 - **微信 (`Ctrl+Alt+W`)**：`~/bin/toggle-app.sh wechat`（或 `~/.local/bin/toggle-app.sh wechat`）
 - **飞书 (`Ctrl+Alt+Q`)**：`~/bin/toggle-app.sh feishu`（或 `~/.local/bin/toggle-app.sh feishu`）
+
+---
+
+## 六、插电 / 电池自动切换刷新率（240Hz / 60Hz）
+
+`auto-refresh-rate.py` 通过 GNOME Mutter D-Bus（`org.gnome.Mutter.DisplayConfig`）切换刷新率，避免直接调 `xrandr` 触发 GNOME 200% HiDPI 缩放回退；事件监听基于 UPower `OnBattery` + systemd-logind `PrepareForSleep`，支持开机自启与休眠唤醒后自动校正：
+
+```bash
+install -Dm755 configs/system/scripts/auto-refresh-rate.py ~/.local/bin/auto-refresh-rate.py
+# 配置 ~/.config/systemd/user/auto-refresh-rate.service (WantedBy=graphical-session.target)
+systemctl --user daemon-reload
+systemctl --user enable --now auto-refresh-rate.service
+```
