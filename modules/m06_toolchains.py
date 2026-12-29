@@ -83,13 +83,11 @@ class ToolchainsModule(ModuleBase):
         return True
 
     def _has_go(self, ctx: Context) -> bool:
-        go_bin = self._find_bin(
-            "go",
-            (
-                ctx.env.home / ".local" / "go" / "bin" / "go",
-                Path("/usr/local/go/bin/go"),
-            ),
-        )
+        extra = [ctx.env.home / ".local" / "go" / "bin" / "go"]
+        sys_go = os.environ.get("DOTFILES_SYSTEM_GO_BIN", "/usr/local/go/bin/go")
+        if sys_go:
+            extra.append(Path(sys_go))
+        go_bin = self._find_bin("go", tuple(extra))
         return bool(go_bin)
 
     def _has_uv(self, ctx: Context) -> bool:

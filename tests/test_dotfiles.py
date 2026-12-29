@@ -142,6 +142,7 @@ class TestIsolatedHomeE2E(unittest.TestCase):
             "DOTFILES_SIMULATE_DESKTOP": "0",
             "DOTFILES_OS_RELEASE": str(self.tmp / "os-release"),
             "DOTFILES_GTKSOURCEVIEW": "4",
+            "DOTFILES_SYSTEM_GO_BIN": "",
         }
         (self.tmp / "os-release").write_text(
             'ID=ubuntu\nVERSION_ID="22.04"\nVERSION_CODENAME=jammy\n',
