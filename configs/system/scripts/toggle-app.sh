@@ -27,10 +27,23 @@ case "$APP" in
     ;;
 esac
 
-tray_activate() {
+find_sni_dest() {
   local pid="$1"
   gdbus call --session \
-    --dest "org.kde.StatusNotifierItem-${pid}-1" \
+    --dest org.freedesktop.DBus \
+    --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.ListNames 2>/dev/null \
+    | grep -oE "org\.kde\.StatusNotifierItem-${pid}-[0-9]+" \
+    | sort -t- -k3,3n \
+    | tail -n 1 || true
+}
+
+tray_activate() {
+  local pid="$1" dest
+  dest="$(find_sni_dest "$pid")"
+  dest="${dest:-org.kde.StatusNotifierItem-${pid}-1}"
+  gdbus call --session \
+    --dest "$dest" \
     --object-path /StatusNotifierItem \
     --method org.kde.StatusNotifierItem.Activate 0 0 >/dev/null 2>&1 || true
 }

@@ -1067,6 +1067,40 @@ for name in {expected_plugins!r}:
             self.assertEqual(ctx.get_pref("demo.key"), False)
             self.assertTrue(ctx.had_interactive_prompts)
 
+    def test_toggle_app_dynamic_sni_destination(self) -> None:
+        mock_bin = self.tmp / "toggle_mock_bin"
+        mock_bin.mkdir()
+        log_file = self.tmp / "gdbus_calls.log"
+
+        def write_stub(name: str, body: str) -> None:
+            p = mock_bin / name
+            p.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+            p.chmod(0o755)
+
+        write_stub("pgrep", "echo 74958\n")
+        write_stub("xdotool", "exit 1\n")
+        write_stub("xwininfo", "exit 1\n")
+        write_stub("xprop", "exit 1\n")
+        write_stub(
+            "gdbus",
+            f"""if [[ "$*" == *"ListNames"* ]]; then
+  echo "(['org.kde.StatusNotifierItem-74958-2', 'org.kde.StatusNotifierItem-74958-15', 'org.kde.StatusNotifierItem-43928-1'],)"
+else
+  echo "$*" >> "{log_file}"
+fi
+""",
+        )
+
+        env = dict(self.base_env)
+        env["USER"] = "testuser"
+        env["PATH"] = f"{mock_bin}:/usr/bin:/bin"
+        script = REPO_ROOT / "configs" / "system" / "scripts" / "toggle-app.sh"
+        res = subprocess.run(["bash", str(script), "wechat"], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        calls = log_file.read_text(encoding="utf-8")
+        self.assertIn("--dest org.kde.StatusNotifierItem-74958-15", calls)
+        self.assertNotIn("org.kde.StatusNotifierItem-74958-1 ", calls)
+
 
 if __name__ == "__main__":
     unittest.main()
