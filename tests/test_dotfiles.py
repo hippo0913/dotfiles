@@ -254,6 +254,9 @@ class TestIsolatedHomeE2E(unittest.TestCase):
         # Terminator falls back to solid dark when wallpaper is absent
         term_conf = (self.fake_home / ".config" / "terminator" / "config").read_text(encoding="utf-8")
         self.assertIn("background_type = solid", term_conf)
+        self.assertIn('edit_window_title = ""', term_conf)
+        self.assertIn('edit_tab_title = ""', term_conf)
+        self.assertNotIn("= None", term_conf)
 
         # Headless or no-dconf session skips dconf gracefully
         self.assertTrue(
